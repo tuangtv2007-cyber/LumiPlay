@@ -8,8 +8,10 @@ import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.itemsIndexed
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.CircularProgressIndicator
@@ -45,8 +47,8 @@ fun BrowseScreen(
     var movies by remember { mutableStateOf<List<MovieItem>>(emptyList()) }
     var currentPage by remember { mutableIntStateOf(1) }
     var totalPages by remember { mutableIntStateOf(1) }
+    val gridState = rememberLazyGridState()
     var isLoading by remember { mutableStateOf(true) }
-    var isLoadingMore by remember { mutableStateOf(false) }
     var errorMsg by remember { mutableStateOf<String?>(null) }
     var retryTick by remember { mutableIntStateOf(0) }
 
@@ -73,14 +75,19 @@ fun BrowseScreen(
         }
     }
 
-    LaunchedEffect(activeMode, selectedCategorySlug, retryTick) {
+    // Reset to page 1 when switching mode or category
+    LaunchedEffect(activeMode, selectedCategorySlug) {
+        currentPage = 1
+    }
+
+    LaunchedEffect(activeMode, selectedCategorySlug, currentPage, retryTick) {
         isLoading = true
         errorMsg = null
-        currentPage = 1
         try {
-            val (items, pages) = fetchPage(activeMode, selectedCategorySlug, 1)
+            val (items, pages) = fetchPage(activeMode, selectedCategorySlug, currentPage)
             movies = items
-            totalPages = pages
+            totalPages = pages.coerceAtLeast(1)
+            gridState.scrollToItem(0)
             if (items.isEmpty()) {
                 errorMsg = "Không có phim nào trong mục này."
             }
@@ -89,19 +96,6 @@ fun BrowseScreen(
             errorMsg = "Lỗi tải phim: ${e.localizedMessage ?: "Kiểm tra kết nối mạng"}"
         } finally {
             isLoading = false
-        }
-    }
-
-    LaunchedEffect(currentPage) {
-        if (currentPage <= 1) return@LaunchedEffect
-        isLoadingMore = true
-        try {
-            val (items, _) = fetchPage(activeMode, selectedCategorySlug, currentPage)
-            val existingSlugs = movies.map { it.slug }.toHashSet()
-            movies = movies + items.filterNot { it.slug in existingSlugs }
-        } catch (_: Exception) {
-        } finally {
-            isLoadingMore = false
         }
     }
 
@@ -188,23 +182,28 @@ fun BrowseScreen(
                     val gridPad = if (maxWidth < 600.dp) 12.dp else 24.dp
                     val spacing = if (maxWidth < 600.dp) 10.dp else 16.dp
                     LazyVerticalGrid(
+                        state = gridState,
                         columns = GridCells.Fixed(cols),
                         contentPadding = PaddingValues(horizontal = gridPad, vertical = 8.dp),
                         horizontalArrangement = Arrangement.spacedBy(spacing),
                         verticalArrangement = Arrangement.spacedBy(spacing),
                         modifier = Modifier.fillMaxSize()
                     ) {
-                        itemsIndexed(movies, key = { idx, m -> "${m.slug}_$idx" }) { index, movie ->
-                            if (index >= movies.size - 6 && currentPage < totalPages && !isLoadingMore) {
-                                LaunchedEffect(currentPage) {
-                                    currentPage += 1
-                                }
-                            }
+                        itemsIndexed(movies, key = { idx, m -> "${m.slug}_$idx" }) { _, movie ->
                             MoviePosterCard(
                                 movie = movie,
                                 fillWidth = true,
                                 onClick = { onMovieClick(movie.slug) }
                             )
+                        }
+                        if (totalPages > 1) {
+                            item(span = { GridItemSpan(maxLineSpan) }) {
+                                PaginationBar(
+                                    currentPage = currentPage,
+                                    totalPages = totalPages,
+                                    onSelectPage = { page -> currentPage = page }
+                                )
+                            }
                         }
                     }
                 }
@@ -260,6 +259,101 @@ fun FilterChipItem(
             fontSize = if (isTv) 12.sp else 11.sp,
             fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
             maxLines = 1
+        )
+    }
+}
+
+@Composable
+fun PaginationBar(
+    currentPage: Int,
+    totalPages: Int,
+    onSelectPage: (Int) -> Unit
+) {
+    val pages = buildList {
+        val start = (currentPage - 2).coerceAtLeast(1)
+        val end = (currentPage + 2).coerceAtMost(totalPages)
+        if (start > 1) {
+            add(1)
+            if (start > 2) add(-1) // ellipsis
+        }
+        for (p in start..end) add(p)
+        if (end < totalPages) {
+            if (end < totalPages - 1) add(-1)
+            add(totalPages)
+        }
+    }
+
+    Row(
+        horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally),
+        verticalAlignment = Alignment.CenterVertically,
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(vertical = 14.dp)
+    ) {
+        if (currentPage > 1) {
+            PageNumberBox(
+                label = "‹",
+                selected = false,
+                onClick = { onSelectPage(currentPage - 1) }
+            )
+        }
+        pages.forEach { p ->
+            if (p == -1) {
+                Text("...", color = TextSecondary, fontSize = 12.sp, modifier = Modifier.padding(horizontal = 2.dp))
+            } else {
+                PageNumberBox(
+                    label = p.toString(),
+                    selected = p == currentPage,
+                    onClick = { onSelectPage(p) }
+                )
+            }
+        }
+        if (currentPage < totalPages) {
+            PageNumberBox(
+                label = "›",
+                selected = false,
+                onClick = { onSelectPage(currentPage + 1) }
+            )
+        }
+    }
+}
+
+@Composable
+private fun PageNumberBox(
+    label: String,
+    selected: Boolean,
+    onClick: () -> Unit
+) {
+    var focused by remember { mutableStateOf(false) }
+    Box(
+        contentAlignment = Alignment.Center,
+        modifier = Modifier
+            .defaultMinSize(minWidth = 34.dp, minHeight = 34.dp)
+            .clip(RoundedCornerShape(8.dp))
+            .background(
+                when {
+                    selected -> AccentGold
+                    focused -> SurfaceElevated
+                    else -> SurfaceDark
+                }
+            )
+            .border(
+                BorderStroke(
+                    width = if (focused) 2.dp else 1.dp,
+                    color = if (focused) Color.White else Color.White.copy(alpha = 0.14f)
+                ),
+                RoundedCornerShape(8.dp)
+            )
+            .onFocusChanged { focused = it.isFocused }
+            .focusable()
+            .clickable { onClick() }
+            .padding(horizontal = 8.dp, vertical = 6.dp)
+    ) {
+        Text(
+            text = label,
+            color = if (selected) BgDark else Color.White,
+            fontSize = 12.sp,
+            fontWeight = if (selected || focused) FontWeight.Bold else FontWeight.Medium
         )
     }
 }

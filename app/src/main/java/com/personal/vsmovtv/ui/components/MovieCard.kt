@@ -19,11 +19,13 @@ import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
+import coil.request.ImageRequest
 import com.personal.vsmovtv.data.model.MovieItem
 import com.personal.vsmovtv.data.model.WatchHistoryItem
 import com.personal.vsmovtv.ui.theme.*
@@ -69,8 +71,17 @@ fun MoviePosterCard(
                     shape = RoundedCornerShape(12.dp)
                 )
         ) {
+            val ctx = LocalContext.current
+            val posterUrl = movie.fullPosterUrl()
+            val posterReq = remember(posterUrl) {
+                ImageRequest.Builder(ctx)
+                    .data(posterUrl)
+                    .size(300, 450)
+                    .crossfade(150)
+                    .build()
+            }
             AsyncImage(
-                model = movie.fullPosterUrl(),
+                model = posterReq,
                 contentDescription = movie.name,
                 contentScale = ContentScale.Crop,
                 modifier = Modifier.fillMaxSize()
@@ -221,8 +232,17 @@ fun ContinueWatchingCard(
                     shape = RoundedCornerShape(12.dp)
                 )
         ) {
+            val ctx = LocalContext.current
+            val thumbUrl = item.thumbUrl.ifBlank { item.posterUrl }
+            val thumbReq = remember(thumbUrl) {
+                ImageRequest.Builder(ctx)
+                    .data(thumbUrl)
+                    .size(480, 270)
+                    .crossfade(150)
+                    .build()
+            }
             AsyncImage(
-                model = item.thumbUrl.ifBlank { item.posterUrl },
+                model = thumbReq,
                 contentDescription = item.name,
                 contentScale = ContentScale.Crop,
                 modifier = Modifier.fillMaxSize()

@@ -1,5 +1,7 @@
 package com.personal.vsmovtv.data.api
 
+import com.google.gson.GsonBuilder
+import com.google.gson.JsonDeserializer
 import com.personal.vsmovtv.data.model.MovieDetailResponse
 import com.personal.vsmovtv.data.model.MovieListResponse
 import com.personal.vsmovtv.data.model.TaxonomyListResponse
@@ -85,11 +87,22 @@ interface VsmovApi {
             }
         }
 
+        private val lenientGson by lazy {
+            GsonBuilder()
+                .registerTypeAdapter(
+                    String::class.java,
+                    JsonDeserializer { json, _, _ ->
+                        if (json != null && json.isJsonPrimitive) json.asString else ""
+                    }
+                )
+                .create()
+        }
+
         private fun buildApi(url: String): VsmovApi {
             return Retrofit.Builder()
                 .baseUrl(url)
                 .client(okHttpClient)
-                .addConverterFactory(GsonConverterFactory.create())
+                .addConverterFactory(GsonConverterFactory.create(lenientGson))
                 .build()
                 .create(VsmovApi::class.java)
         }
