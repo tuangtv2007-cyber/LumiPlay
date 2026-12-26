@@ -1,0 +1,97 @@
+package com.personal.vsmovtv.data.api
+
+import com.personal.vsmovtv.data.model.MovieDetailResponse
+import com.personal.vsmovtv.data.model.MovieListResponse
+import com.personal.vsmovtv.data.model.TaxonomyListResponse
+import okhttp3.OkHttpClient
+import retrofit2.Retrofit
+import retrofit2.converter.gson.GsonConverterFactory
+import retrofit2.http.GET
+import retrofit2.http.Path
+import retrofit2.http.Query
+import java.util.concurrent.TimeUnit
+
+interface VsmovApi {
+
+    @GET("api/danh-sach/{slug}")
+    suspend fun getMovieList(
+        @Path("slug") slug: String,
+        @Query("page") page: Int = 1
+    ): MovieListResponse
+
+    @GET("api/the-loai")
+    suspend fun getCategories(): TaxonomyListResponse
+
+    @GET("api/the-loai/{slug}")
+    suspend fun getMoviesByCategory(
+        @Path("slug") slug: String,
+        @Query("page") page: Int = 1
+    ): MovieListResponse
+
+    @GET("api/quoc-gia")
+    suspend fun getCountries(): TaxonomyListResponse
+
+    @GET("api/quoc-gia/{slug}")
+    suspend fun getMoviesByCountry(
+        @Path("slug") slug: String,
+        @Query("page") page: Int = 1
+    ): MovieListResponse
+
+    @GET("api/tim-kiem")
+    suspend fun searchMovies(
+        @Query("keyword") keyword: String,
+        @Query("page") page: Int = 1
+    ): MovieListResponse
+
+    @GET("api/phim/{slug}")
+    suspend fun getMovieDetail(
+        @Path("slug") slug: String
+    ): MovieDetailResponse
+
+    companion object {
+        @Volatile
+        var BASE_URL: String = "https://vsmov.com/"
+            private set
+
+        const val USER_AGENT =
+            "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36"
+
+        val okHttpClient: OkHttpClient by lazy {
+            OkHttpClient.Builder()
+                .connectTimeout(15, TimeUnit.SECONDS)
+                .readTimeout(25, TimeUnit.SECONDS)
+                .addInterceptor { chain ->
+                    val req = chain.request().newBuilder()
+                        .header("User-Agent", USER_AGENT)
+                        .header("Accept", "application/json, text/plain, */*")
+                        .build()
+                    chain.proceed(req)
+                }
+                .build()
+        }
+
+        @Volatile
+        private var cachedApi: VsmovApi? = null
+
+        val instance: VsmovApi
+            get() = cachedApi ?: synchronized(this) {
+                cachedApi ?: buildApi(BASE_URL).also { cachedApi = it }
+            }
+
+        fun updateBaseUrl(newUrl: String) {
+            synchronized(this) {
+                BASE_URL = newUrl
+                cachedApi = buildApi(newUrl)
+            }
+        }
+
+        private fun buildApi(url: String): VsmovApi {
+            return Retrofit.Builder()
+                .baseUrl(url)
+                .client(okHttpClient)
+                .addConverterFactory(GsonConverterFactory.create())
+                .build()
+                .create(VsmovApi::class.java)
+        }
+    }
+}

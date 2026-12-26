@@ -1,0 +1,188 @@
+package com.personal.vsmovtv.ui.screens
+
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.focusable
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Search
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.personal.vsmovtv.data.api.CobephimApi
+import com.personal.vsmovtv.data.api.VsmovApi
+import com.personal.vsmovtv.data.local.LocalStore
+import com.personal.vsmovtv.data.model.MovieItem
+import com.personal.vsmovtv.ui.components.MoviePosterCard
+import com.personal.vsmovtv.ui.theme.*
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.launch
+
+@Composable
+fun SearchScreen(
+    localStore: LocalStore,
+    onMovieClick: (slug: String, source: String) -> Unit
+) {
+    val scope = rememberCoroutineScope()
+    val recentSearches by localStore.recentSearches.collectAsState()
+    var query by remember { mutableStateOf("") }
+    var results by remember { mutableStateOf<List<MovieItem>>(emptyList()) }
+    var isSearching by remember { mutableStateOf(false) }
+    var hasSearched by remember { mutableStateOf(false) }
+    var btnFocused by remember { mutableStateOf(false) }
+
+    fun performSearch(kw: String) {
+        val trimmed = kw.trim()
+        if (trimmed.isBlank()) return
+        query = trimmed
+        localStore.addSearchKeyword(trimmed)
+        scope.launch {
+            isSearching = true
+            hasSearched = true
+            try {
+                coroutineScope {
+                    val vsmovDeferred = async {
+                        runCatching { VsmovApi.instance.searchMovies(trimmed, 1).items }
+                            .getOrDefault(emptyList())
+                    }
+                    val cobephimDeferred = async {
+                        runCatching { CobephimApi.instance.searchMovies(trimmed).result.map { it.toMovieItem() } }
+                            .getOrDefault(emptyList())
+                    }
+                    // Combine both sources: VSMOV first (native HLS ExoPlayer), then Cobephim
+                    results = vsmovDeferred.await() + cobephimDeferred.await()
+                }
+            } catch (_: Exception) {
+                results = emptyList()
+            } finally {
+                isSearching = false
+            }
+        }
+    }
+
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(BgDark)
+            .padding(top = 24.dp)
+    ) {
+        Text(
+            text = "Tìm Kiếm Phim (VSMOV + Cobephim)",
+            color = TextPrimary,
+            fontSize = 24.sp,
+            fontWeight = FontWeight.Bold,
+            modifier = Modifier.padding(horizontal = 28.dp)
+        )
+
+        Spacer(modifier = Modifier.height(14.dp))
+
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 28.dp)
+        ) {
+            OutlinedTextField(
+                value = query,
+                onValueChange = { query = it },
+                placeholder = { Text("Nhập tên phim, diễn viên...", color = TextSecondary) },
+                leadingIcon = { Icon(Icons.Default.Search, contentDescription = null, tint = AccentGold) },
+                singleLine = true,
+                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                keyboardActions = KeyboardActions(onSearch = { performSearch(query) }),
+                colors = OutlinedTextFieldDefaults.colors(
+                    focusedBorderColor = AccentGold,
+                    unfocusedBorderColor = Color.White.copy(alpha = 0.2f),
+                    focusedTextColor = TextPrimary,
+                    unfocusedTextColor = TextPrimary,
+                    focusedContainerColor = SurfaceDark,
+                    unfocusedContainerColor = SurfaceDark
+                ),
+                modifier = Modifier.weight(1f)
+            )
+            Spacer(modifier = Modifier.width(12.dp))
+            Box(
+                modifier = Modifier
+                    .clip(RoundedCornerShape(8.dp))
+                    .background(if (btnFocused) Color.White else AccentGold)
+                    .border(
+                        BorderStroke(if (btnFocused) 2.5.dp else 0.dp, AccentGold),
+                        RoundedCornerShape(8.dp)
+                    )
+                    .onFocusChanged { btnFocused = it.isFocused }
+                    .focusable()
+                    .clickable { performSearch(query) }
+                    .padding(horizontal = 22.dp, vertical = 16.dp)
+            ) {
+                Text("Tìm", color = BgDark, fontWeight = FontWeight.ExtraBold, fontSize = 15.sp)
+            }
+        }
+
+        if (recentSearches.isNotEmpty()) {
+            Spacer(modifier = Modifier.height(14.dp))
+            LazyRow(
+                contentPadding = PaddingValues(horizontal = 28.dp),
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                items(recentSearches) { kw ->
+                    FilterChipItem(
+                        label = kw,
+                        selected = false,
+                        onClick = { performSearch(kw) }
+                    )
+                }
+            }
+        }
+
+        Spacer(modifier = Modifier.height(18.dp))
+
+        when {
+            isSearching -> {
+                Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                    CircularProgressIndicator(color = AccentGold)
+                }
+            }
+            hasSearched && results.isEmpty() -> {
+                Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                    Text("Không tìm thấy phim nào cho \"$query\"", color = TextSecondary, fontSize = 16.sp)
+                }
+            }
+            else -> {
+                LazyVerticalGrid(
+                    columns = GridCells.Adaptive(minSize = 154.dp),
+                    contentPadding = PaddingValues(horizontal = 28.dp, vertical = 12.dp),
+                    horizontalArrangement = Arrangement.spacedBy(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(20.dp),
+                    modifier = Modifier.fillMaxSize()
+                ) {
+                    items(results, key = { "${it.source}_${it.slug}" }) { movie ->
+                        MoviePosterCard(
+                            movie = movie,
+                            showSourceBadge = true,
+                            onClick = { onMovieClick(movie.slug, movie.source) }
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
