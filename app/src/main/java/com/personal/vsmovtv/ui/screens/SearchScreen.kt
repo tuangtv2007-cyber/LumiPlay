@@ -15,6 +15,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -35,6 +36,7 @@ import com.personal.vsmovtv.ui.components.MoviePosterCard
 import com.personal.vsmovtv.ui.theme.*
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 @Composable
@@ -46,48 +48,89 @@ fun SearchScreen(
     val recentSearches by localStore.recentSearches.collectAsState()
     var query by remember { mutableStateOf("") }
     var results by remember { mutableStateOf<List<MovieItem>>(emptyList()) }
+    var trendingMovies by remember { mutableStateOf<List<MovieItem>>(emptyList()) }
     var isSearching by remember { mutableStateOf(false) }
     var hasSearched by remember { mutableStateOf(false) }
     var btnFocused by remember { mutableStateOf(false) }
 
-    fun performSearch(kw: String) {
+    suspend fun runSearchQuery(kw: String, saveHistory: Boolean) {
         val trimmed = kw.trim()
-        if (trimmed.isBlank()) return
-        query = trimmed
-        localStore.addSearchKeyword(trimmed)
-        scope.launch {
-            isSearching = true
-            hasSearched = true
-            try {
-                coroutineScope {
-                    val vsmovDeferred = async {
-                        runCatching { VsmovApi.instance.searchMovies(trimmed, 1).items }
-                            .getOrDefault(emptyList())
-                    }
-                    val cobephimDeferred = async {
-                        runCatching { CobephimApi.instance.searchMovies(trimmed).result.map { it.toMovieItem() } }
-                            .getOrDefault(emptyList())
-                    }
-                    val vsmovList = vsmovDeferred.await()
-                    val cobeList = cobephimDeferred.await()
-                    val cobeKeys = cobeList.map { it.name.lowercase().replace(Regex("[^a-z0-9]"), "") }.toHashSet()
-                    val mergedVsmov = vsmovList.map { m ->
-                        val k = m.name.lowercase().replace(Regex("[^a-z0-9]"), "")
-                        if (k.isNotBlank() && k in cobeKeys) m.copy(hasMultipleSources = true) else m
-                    }
-                    val vsmovKeys = vsmovList.map { it.name.lowercase().replace(Regex("[^a-z0-9]"), "") }.toHashSet()
-                    val uniqueCobe = cobeList.filterNot { c ->
-                        val k = c.name.lowercase().replace(Regex("[^a-z0-9]"), "")
-                        k.isNotBlank() && k in vsmovKeys
-                    }
-                    results = mergedVsmov + uniqueCobe
-                }
-            } catch (_: Exception) {
-                results = emptyList()
-            } finally {
-                isSearching = false
-            }
+        if (trimmed.isBlank()) {
+            results = emptyList()
+            hasSearched = false
+            return
         }
+        if (saveHistory) localStore.addSearchKeyword(trimmed)
+        isSearching = true
+        hasSearched = true
+        try {
+            coroutineScope {
+                val vsmovDeferred = async {
+                    runCatching { VsmovApi.instance.searchMovies(trimmed, 1).items }
+                        .getOrDefault(emptyList())
+                }
+                val cobephimDeferred = async {
+                    runCatching { CobephimApi.instance.searchMovies(trimmed).result.map { it.toMovieItem() } }
+                        .getOrDefault(emptyList())
+                }
+                val vsmovList = vsmovDeferred.await()
+                val cobeList = cobephimDeferred.await()
+                val cobeKeys = cobeList.map { it.name.lowercase().replace(Regex("[^a-z0-9]"), "") }.toHashSet()
+                val mergedVsmov = vsmovList.map { m ->
+                    val k = m.name.lowercase().replace(Regex("[^a-z0-9]"), "")
+                    if (k.isNotBlank() && k in cobeKeys) m.copy(hasMultipleSources = true) else m
+                }
+                val vsmovKeys = vsmovList.map { it.name.lowercase().replace(Regex("[^a-z0-9]"), "") }.toHashSet()
+                val uniqueCobe = cobeList.filterNot { c ->
+                    val k = c.name.lowercase().replace(Regex("[^a-z0-9]"), "")
+                    k.isNotBlank() && k in vsmovKeys
+                }
+                results = mergedVsmov + uniqueCobe
+            }
+        } catch (_: Exception) {
+            results = emptyList()
+        } finally {
+            isSearching = false
+        }
+    }
+
+    // Load trending recommendations when opening Search screen
+    LaunchedEffect(Unit) {
+        try {
+            coroutineScope {
+                val hot = async {
+                    runCatching { CobephimApi.instance.getHotMovies().result.map { it.toMovieItem() } }
+                        .getOrDefault(emptyList())
+                }
+                val latest = async {
+                    runCatching { VsmovApi.instance.getMovieList("phim-moi-cap-nhat", 1).items }
+                        .getOrDefault(emptyList())
+                }
+                trendingMovies = (hot.await().take(9) + latest.await().take(12))
+                    .distinctBy { it.name.lowercase().trim() }
+            }
+        } catch (_: Exception) {
+        }
+    }
+
+    // Live instant search as user types (>= 2 characters, 350ms debounce)
+    LaunchedEffect(query) {
+        val trimmed = query.trim()
+        if (trimmed.isEmpty()) {
+            results = emptyList()
+            hasSearched = false
+            isSearching = false
+            return@LaunchedEffect
+        }
+        if (trimmed.length >= 2) {
+            delay(350L)
+            runSearchQuery(trimmed, saveHistory = false)
+        }
+    }
+
+    fun performSearch(kw: String) {
+        query = kw.trim()
+        scope.launch { runSearchQuery(query, saveHistory = true) }
     }
 
     Column(
@@ -95,7 +138,7 @@ fun SearchScreen(
             .fillMaxSize()
             .background(BgDark)
             .statusBarsPadding()
-            .padding(top = 16.dp)
+            .padding(top = 14.dp)
     ) {
         Text(
             text = "Tìm Kiếm Phim",
@@ -116,8 +159,15 @@ fun SearchScreen(
             OutlinedTextField(
                 value = query,
                 onValueChange = { query = it },
-                placeholder = { Text("Nhập tên phim...", color = TextSecondary, fontSize = 13.sp) },
+                placeholder = { Text("Gõ vài chữ để gợi ý ngay...", color = TextSecondary, fontSize = 13.sp) },
                 leadingIcon = { Icon(Icons.Default.Search, contentDescription = null, tint = AccentGold, modifier = Modifier.size(18.dp)) },
+                trailingIcon = {
+                    if (query.isNotEmpty()) {
+                        IconButton(onClick = { query = "" }) {
+                            Icon(Icons.Default.Close, contentDescription = "Xóa", tint = TextSecondary, modifier = Modifier.size(18.dp))
+                        }
+                    }
+                },
                 singleLine = true,
                 textStyle = LocalTextStyle.current.copy(fontSize = 14.sp),
                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
@@ -132,7 +182,7 @@ fun SearchScreen(
                 ),
                 modifier = Modifier.weight(1f)
             )
-            Spacer(modifier = Modifier.width(10.dp))
+            Spacer(modifier = Modifier.width(8.dp))
             Box(
                 modifier = Modifier
                     .clip(RoundedCornerShape(10.dp))
@@ -144,17 +194,17 @@ fun SearchScreen(
                     .onFocusChanged { btnFocused = it.isFocused }
                     .focusable()
                     .clickable { performSearch(query) }
-                    .padding(horizontal = 18.dp, vertical = 14.dp)
+                    .padding(horizontal = 16.dp, vertical = 14.dp)
             ) {
-                Text("Tìm", color = BgDark, fontWeight = FontWeight.Bold, fontSize = 14.sp)
+                Text("Tìm", color = BgDark, fontWeight = FontWeight.Bold, fontSize = 13.sp)
             }
         }
 
         if (recentSearches.isNotEmpty()) {
-            Spacer(modifier = Modifier.height(14.dp))
+            Spacer(modifier = Modifier.height(10.dp))
             LazyRow(
-                contentPadding = PaddingValues(horizontal = 28.dp),
-                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                contentPadding = PaddingValues(horizontal = 16.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 items(recentSearches) { kw ->
                     FilterChipItem(
@@ -166,42 +216,55 @@ fun SearchScreen(
             }
         }
 
-        Spacer(modifier = Modifier.height(18.dp))
+        Spacer(modifier = Modifier.height(12.dp))
+
+        val displayList = if (query.trim().length >= 2 || hasSearched) results else trendingMovies
+        val sectionLabel = when {
+            isSearching -> "Đang tìm gợi ý cho \"${query.trim()}\"..."
+            query.trim().length >= 2 || hasSearched -> "Kết quả gợi ý (${results.size})"
+            else -> "Phim Đề Xuất Đang Hot"
+        }
+
+        Text(
+            text = sectionLabel,
+            color = AccentGold,
+            fontSize = 12.sp,
+            fontWeight = FontWeight.SemiBold,
+            modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp)
+        )
 
         when {
-            isSearching -> {
+            isSearching && displayList.isEmpty() -> {
                 Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                     CircularProgressIndicator(color = AccentGold)
                 }
             }
-            hasSearched && results.isEmpty() -> {
+            (query.trim().length >= 2 || hasSearched) && !isSearching && results.isEmpty() -> {
                 Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                    Text("Không tìm thấy phim nào cho \"$query\"", color = TextSecondary, fontSize = 16.sp)
+                    Text("Không tìm thấy phim nào cho \"$query\"", color = TextSecondary, fontSize = 14.sp)
                 }
             }
             else -> {
                 BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
-                    val cols = when {
-                        maxWidth < 460.dp -> 3
-                        maxWidth < 720.dp -> 4
-                        maxWidth < 1000.dp -> 5
-                        else -> 6
-                    }
+                    val cols = gridColumnsFor(maxWidth)
                     val hPad = if (maxWidth < 600.dp) 12.dp else 24.dp
                     val spacing = if (maxWidth < 600.dp) 10.dp else 16.dp
                     LazyVerticalGrid(
                         columns = GridCells.Fixed(cols),
-                        contentPadding = PaddingValues(horizontal = hPad, vertical = 12.dp),
+                        contentPadding = PaddingValues(horizontal = hPad, vertical = 8.dp),
                         horizontalArrangement = Arrangement.spacedBy(spacing),
                         verticalArrangement = Arrangement.spacedBy(spacing),
                         modifier = Modifier.fillMaxSize()
                     ) {
-                        items(results, key = { "${it.source}_${it.slug}" }) { movie ->
+                        items(displayList, key = { "${it.source}_${it.slug}" }) { movie ->
                             MoviePosterCard(
                                 movie = movie,
                                 showSourceBadge = true,
                                 fillWidth = true,
-                                onClick = { onMovieClick(movie.slug, movie.source) }
+                                onClick = {
+                                    if (query.trim().length >= 2) localStore.addSearchKeyword(query.trim())
+                                    onMovieClick(movie.slug, movie.source)
+                                }
                             )
                         }
                     }
