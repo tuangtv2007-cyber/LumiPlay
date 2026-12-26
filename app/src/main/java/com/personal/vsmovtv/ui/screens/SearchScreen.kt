@@ -83,7 +83,8 @@ fun SearchScreen(
         modifier = Modifier
             .fillMaxSize()
             .background(BgDark)
-            .padding(top = 24.dp)
+            .statusBarsPadding()
+            .padding(top = 16.dp)
     ) {
         Text(
             text = "Tìm Kiếm Phim (VSMOV + Cobephim)",

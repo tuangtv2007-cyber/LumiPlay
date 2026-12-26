@@ -39,10 +39,11 @@ fun BrowseScreen(
     mode: BrowseMode,
     onMovieClick: (String) -> Unit
 ) {
+    var activeMode by remember(mode) { mutableStateOf(mode) }
     var categories by remember { mutableStateOf<List<TaxonomyItem>>(emptyList()) }
-    var selectedSlug by remember(mode) {
+    var selectedSlug by remember(activeMode) {
         mutableStateOf(
-            when (mode) {
+            when (activeMode) {
                 BrowseMode.SERIES -> "phim-bo"
                 BrowseMode.MOVIES -> "phim-le"
                 BrowseMode.CATEGORIES -> "hanh-dong"
@@ -55,8 +56,8 @@ fun BrowseScreen(
     var isLoading by remember { mutableStateOf(true) }
     var isLoadingMore by remember { mutableStateOf(false) }
 
-    LaunchedEffect(mode) {
-        if (mode == BrowseMode.CATEGORIES) {
+    LaunchedEffect(activeMode) {
+        if (activeMode == BrowseMode.CATEGORIES && categories.isEmpty()) {
             try {
                 categories = VsmovApi.instance.getCategories().data?.items.orEmpty()
                 if (categories.isNotEmpty() && categories.none { it.slug == selectedSlug }) {
@@ -67,11 +68,11 @@ fun BrowseScreen(
         }
     }
 
-    LaunchedEffect(mode, selectedSlug) {
+    LaunchedEffect(activeMode, selectedSlug) {
         isLoading = true
         currentPage = 1
         try {
-            val resp = when (mode) {
+            val resp = when (activeMode) {
                 BrowseMode.SERIES, BrowseMode.MOVIES -> VsmovApi.instance.getMovieList(selectedSlug, 1)
                 BrowseMode.CATEGORIES -> VsmovApi.instance.getMoviesByCategory(selectedSlug, 1)
             }
@@ -88,7 +89,7 @@ fun BrowseScreen(
         if (currentPage <= 1) return@LaunchedEffect
         isLoadingMore = true
         try {
-            val resp = when (mode) {
+            val resp = when (activeMode) {
                 BrowseMode.SERIES, BrowseMode.MOVIES -> VsmovApi.instance.getMovieList(selectedSlug, currentPage)
                 BrowseMode.CATEGORIES -> VsmovApi.instance.getMoviesByCategory(selectedSlug, currentPage)
             }
@@ -104,26 +105,48 @@ fun BrowseScreen(
         modifier = Modifier
             .fillMaxSize()
             .background(BgDark)
-            .padding(top = 24.dp)
+            .statusBarsPadding()
+            .padding(top = 16.dp)
     ) {
-        val headerTitle = when (mode) {
+        val headerTitle = when (activeMode) {
             BrowseMode.SERIES -> "Phim Bộ"
             BrowseMode.MOVIES -> "Phim Lẻ"
             BrowseMode.CATEGORIES -> "Thể Loại"
         }
 
         Text(
-            text = headerTitle,
+            text = if (BuildConfig.IS_TV) headerTitle else "Khám Phá",
             color = TextPrimary,
             fontSize = 24.sp,
             fontWeight = FontWeight.Bold,
-            modifier = Modifier.padding(horizontal = 28.dp)
+            modifier = Modifier.padding(horizontal = if (BuildConfig.IS_TV) 28.dp else 16.dp)
         )
 
-        if (mode == BrowseMode.CATEGORIES && categories.isNotEmpty()) {
-            Spacer(modifier = Modifier.height(14.dp))
+        if (!BuildConfig.IS_TV) {
+            Spacer(modifier = Modifier.height(10.dp))
             LazyRow(
-                contentPadding = PaddingValues(horizontal = 28.dp),
+                contentPadding = PaddingValues(horizontal = 16.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                val modes = listOf(
+                    BrowseMode.SERIES to "Phim Bộ",
+                    BrowseMode.MOVIES to "Phim Lẻ",
+                    BrowseMode.CATEGORIES to "Thể Loại"
+                )
+                items(modes) { (m, label) ->
+                    FilterChipItem(
+                        label = label,
+                        selected = activeMode == m,
+                        onClick = { activeMode = m }
+                    )
+                }
+            }
+        }
+
+        if (activeMode == BrowseMode.CATEGORIES && categories.isNotEmpty()) {
+            Spacer(modifier = Modifier.height(12.dp))
+            LazyRow(
+                contentPadding = PaddingValues(horizontal = if (BuildConfig.IS_TV) 28.dp else 16.dp),
                 horizontalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 items(categories, key = { it.slug }) { cat ->
@@ -134,15 +157,15 @@ fun BrowseScreen(
                     )
                 }
             }
-        } else if (mode != BrowseMode.CATEGORIES) {
-            val quickTabs = if (mode == BrowseMode.SERIES) {
+        } else if (activeMode != BrowseMode.CATEGORIES) {
+            val quickTabs = if (activeMode == BrowseMode.SERIES) {
                 listOf("phim-bo" to "Tất cả Phim Bộ", "hoat-hinh" to "Hoạt Hình", "dang-chieu" to "Đang Chiếu")
             } else {
                 listOf("phim-le" to "Tất cả Phim Lẻ", "chieu-rap" to "Chiếu Rạp", "thuyet-minh" to "Thuyết Minh")
             }
-            Spacer(modifier = Modifier.height(14.dp))
+            Spacer(modifier = Modifier.height(12.dp))
             LazyRow(
-                contentPadding = PaddingValues(horizontal = 28.dp),
+                contentPadding = PaddingValues(horizontal = if (BuildConfig.IS_TV) 28.dp else 16.dp),
                 horizontalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 items(quickTabs) { (slug, label) ->

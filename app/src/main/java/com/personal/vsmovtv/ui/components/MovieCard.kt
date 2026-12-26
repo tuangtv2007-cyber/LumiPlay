@@ -37,7 +37,11 @@ fun MoviePosterCard(
     modifier: Modifier = Modifier
 ) {
     var isFocused by remember { mutableStateOf(false) }
-    val scale by animateFloatAsState(targetValue = if (isFocused) 1.06f else 1f, label = "cardScale")
+    val scale by animateFloatAsState(
+        targetValue = if (isFocused) 1.06f else 1f,
+        animationSpec = MotionTokens.CardSpring,
+        label = "cardScale"
+    )
 
     Column(
         modifier = modifier
@@ -169,7 +173,11 @@ fun ContinueWatchingCard(
     modifier: Modifier = Modifier
 ) {
     var isFocused by remember { mutableStateOf(false) }
-    val scale by animateFloatAsState(targetValue = if (isFocused) 1.06f else 1f, label = "cwScale")
+    val scale by animateFloatAsState(
+        targetValue = if (isFocused) 1.05f else 1f,
+        animationSpec = MotionTokens.CardSpring,
+        label = "cwScale"
+    )
     val progress = if (item.durationMs > 0) {
         (item.positionMs.toFloat() / item.durationMs.toFloat()).coerceIn(0f, 1f)
     } else 0f

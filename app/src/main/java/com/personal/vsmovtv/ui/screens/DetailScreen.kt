@@ -9,8 +9,10 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.FavoriteBorder
 import androidx.compose.material.icons.filled.PlayArrow
@@ -26,10 +28,12 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
+import com.personal.vsmovtv.BuildConfig
 import com.personal.vsmovtv.data.api.CobephimApi
 import com.personal.vsmovtv.data.api.VsmovApi
 import com.personal.vsmovtv.data.local.LocalStore
@@ -43,6 +47,7 @@ fun DetailScreen(
     slug: String,
     source: String = "vsmov",
     localStore: LocalStore,
+    onBack: () -> Unit = {},
     onPlayEpisode: (MovieDetail, List<EpisodeServer>, Int, Int, Long) -> Unit
 ) {
     var detail by remember { mutableStateOf<MovieDetail?>(null) }
@@ -50,6 +55,7 @@ fun DetailScreen(
     var selectedServer by remember { mutableIntStateOf(0) }
     var isLoading by remember { mutableStateOf(true) }
     var isFav by remember { mutableStateOf(localStore.isFavorite(slug)) }
+    var expandDesc by remember { mutableStateOf(false) }
     val savedProgress = remember(slug) { localStore.getMovieProgress(slug) }
 
     LaunchedEffect(slug, source) {
@@ -75,7 +81,7 @@ fun DetailScreen(
 
     if (isLoading) {
         Box(modifier = Modifier.fillMaxSize().background(BgDark), contentAlignment = Alignment.Center) {
-            CircularProgressIndicator(color = AccentOrange)
+            CircularProgressIndicator(color = AccentGold)
         }
         return
     }
@@ -88,182 +94,304 @@ fun DetailScreen(
         return
     }
 
-    BoxWithConstraints(modifier = Modifier.fillMaxSize().background(BgDark)) {
-        val isCompact = maxWidth < 600.dp
-        val hPad = if (isCompact) 16.dp else 36.dp
-        val posterWidth = if (isCompact) 118.dp else 175.dp
-        val posterHeight = if (isCompact) 174.dp else 256.dp
-        val epCols = if (isCompact) 4 else 7
+    val currentEps = servers.getOrNull(selectedServer)?.serverData.orEmpty()
+    val resumeEpIndex = savedProgress?.let { prog ->
+        currentEps.indexOfFirst { it.slug == prog.episodeSlug }.takeIf { it >= 0 }
+    } ?: 0
+    val playLabel = if (savedProgress != null && currentEps.isNotEmpty()) {
+        "Tiếp tục Tập ${currentEps[resumeEpIndex].name}"
+    } else {
+        "Xem Ngay"
+    }
+    val cleanContent = movie.content.replace(Regex("<[^>]*>"), "").trim()
+    val metaParts = buildList {
+        if (movie.year > 0) add(movie.year.toString())
+        movie.quality?.takeIf { it.isNotBlank() }?.let { add(it) }
+        movie.lang?.takeIf { it.isNotBlank() }?.let { add(it) }
+        movie.time?.takeIf { it.isNotBlank() }?.let { add(it) }
+        movie.episodeCurrent?.takeIf { it.isNotBlank() }?.let { add(it) }
+    }
 
+    fun triggerPlay() {
+        if (currentEps.isEmpty()) return
+        val startPos = if (savedProgress?.episodeSlug == currentEps[resumeEpIndex].slug) {
+            savedProgress.positionMs
+        } else 0L
+        onPlayEpisode(movie, servers, selectedServer, resumeEpIndex, startPos)
+    }
+
+    fun triggerFavorite() {
+        isFav = localStore.toggleFavorite(
+            FavoriteItem(
+                slug = movie.slug,
+                name = movie.name,
+                originName = movie.originName,
+                posterUrl = movie.fullPosterUrl(),
+                thumbUrl = movie.fullThumbUrl(),
+                year = movie.year,
+                addedAt = System.currentTimeMillis(),
+                source = source
+            )
+        )
+    }
+
+    BoxWithConstraints(modifier = Modifier.fillMaxSize().background(BgDark)) {
+        val screenClass = screenClassFor(maxWidth, BuildConfig.IS_TV)
+        val isCompact = screenClass == ScreenClass.COMPACT
+        val hPad = horizontalPaddingFor(screenClass)
+        val epCols = when (screenClass) {
+            ScreenClass.COMPACT -> 4
+            ScreenClass.MEDIUM -> 6
+            ScreenClass.EXPANDED -> 8
+        }
+
+        // Backdrop image
         AsyncImage(
             model = movie.fullThumbUrl(),
             contentDescription = movie.name,
             contentScale = ContentScale.Crop,
             modifier = Modifier
                 .fillMaxWidth()
-                .height(if (isCompact) 280.dp else 420.dp)
+                .height(if (isCompact) 320.dp else 440.dp)
         )
         Box(
             modifier = Modifier
                 .fillMaxSize()
                 .background(
                     Brush.verticalGradient(
-                        colors = listOf(BgDark.copy(alpha = 0.45f), BgDark.copy(alpha = 0.92f), BgDark),
+                        colors = listOf(
+                            BgDark.copy(alpha = 0.35f),
+                            BgDark.copy(alpha = 0.88f),
+                            BgDark
+                        ),
                         startY = 0f,
-                        endY = 760f
+                        endY = if (isCompact) 720f else 820f
                     )
                 )
         )
 
         LazyColumn(
-            modifier = Modifier.fillMaxSize(),
-            contentPadding = PaddingValues(horizontal = hPad, vertical = if (isCompact) 18.dp else 28.dp)
+            modifier = Modifier
+                .fillMaxSize()
+                .statusBarsPadding()
+                .navigationBarsPadding(),
+            contentPadding = PaddingValues(
+                start = hPad,
+                end = hPad,
+                top = if (isCompact) 12.dp else 28.dp,
+                bottom = 36.dp
+            )
         ) {
-            item {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(if (isCompact) 14.dp else 24.dp)
-                ) {
-                    AsyncImage(
-                        model = movie.fullPosterUrl(),
-                        contentDescription = movie.name,
-                        contentScale = ContentScale.Crop,
+            // Top back button for touchscreens
+            if (!BuildConfig.IS_TV) {
+                item {
+                    Box(
+                        contentAlignment = Alignment.Center,
                         modifier = Modifier
-                            .width(posterWidth)
-                            .height(posterHeight)
-                            .clip(RoundedCornerShape(12.dp))
-                            .border(1.dp, Color.White.copy(alpha = 0.15f), RoundedCornerShape(12.dp))
-                    )
+                            .size(40.dp)
+                            .clip(CircleShape)
+                            .background(Color.Black.copy(alpha = 0.55f))
+                            .border(1.dp, Color.White.copy(alpha = 0.18f), CircleShape)
+                            .clickable { onBack() }
+                    ) {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                            contentDescription = "Quay lại",
+                            tint = Color.White,
+                            modifier = Modifier.size(20.dp)
+                        )
+                    }
+                    Spacer(modifier = Modifier.height(12.dp))
+                }
+            }
 
-                    Column(modifier = Modifier.weight(1f)) {
+            if (isCompact) {
+                // MOBILE VERTICAL CINEMATIC LAYOUT
+                item {
+                    Column(
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        AsyncImage(
+                            model = movie.fullPosterUrl(),
+                            contentDescription = movie.name,
+                            contentScale = ContentScale.Crop,
+                            modifier = Modifier
+                                .width(156.dp)
+                                .aspectRatio(2f / 3f)
+                                .clip(RoundedCornerShape(14.dp))
+                                .border(1.dp, Color.White.copy(alpha = 0.16f), RoundedCornerShape(14.dp))
+                        )
+                        Spacer(modifier = Modifier.height(16.dp))
                         Text(
                             text = movie.name,
                             color = TextPrimary,
-                            fontSize = if (isCompact) 20.sp else 28.sp,
-                            fontWeight = FontWeight.ExtraBold
+                            fontSize = 22.sp,
+                            lineHeight = 28.sp,
+                            fontWeight = FontWeight.ExtraBold,
+                            textAlign = TextAlign.Center
                         )
                         if (movie.originName.isNotBlank()) {
                             Spacer(modifier = Modifier.height(4.dp))
                             Text(
                                 text = movie.originName,
-                                color = TextSecondary,
-                                fontSize = 16.sp
+                                color = AccentGold,
+                                fontSize = 13.sp,
+                                textAlign = TextAlign.Center,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis
                             )
                         }
 
-                        Spacer(modifier = Modifier.height(10.dp))
-
-                        val metaParts = buildList {
-                            if (movie.year > 0) add(movie.year.toString())
-                            movie.quality?.takeIf { it.isNotBlank() }?.let { add(it) }
-                            movie.lang?.takeIf { it.isNotBlank() }?.let { add(it) }
-                            movie.time?.takeIf { it.isNotBlank() }?.let { add(it) }
-                            movie.episodeCurrent?.takeIf { it.isNotBlank() }?.let { add(it) }
+                        if (metaParts.isNotEmpty()) {
+                            Spacer(modifier = Modifier.height(10.dp))
+                            LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                items(metaParts.size) { idx ->
+                                    Box(
+                                        modifier = Modifier
+                                            .background(SurfaceElevated, RoundedCornerShape(6.dp))
+                                            .border(0.5.dp, Color.White.copy(alpha = 0.12f), RoundedCornerShape(6.dp))
+                                            .padding(horizontal = 8.dp, vertical = 4.dp)
+                                    ) {
+                                        Text(
+                                            text = metaParts[idx],
+                                            color = TextPrimary,
+                                            fontSize = 11.sp,
+                                            fontWeight = FontWeight.SemiBold,
+                                            maxLines = 1
+                                        )
+                                    }
+                                }
+                            }
                         }
-                        Text(
-                            text = metaParts.joinToString("  •  "),
-                            color = AccentOrangeLight,
-                            fontSize = 13.sp,
-                            fontWeight = FontWeight.SemiBold
-                        )
+
+                        Spacer(modifier = Modifier.height(16.dp))
+
+                        // Full-width horizontal action buttons (never squeezed vertically!)
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            if (currentEps.isNotEmpty()) {
+                                DetailPrimaryButton(
+                                    label = playLabel,
+                                    onClick = ::triggerPlay,
+                                    modifier = Modifier.weight(1.45f)
+                                )
+                            }
+                            DetailFavoriteButton(
+                                isFav = isFav,
+                                onClick = ::triggerFavorite,
+                                modifier = Modifier.weight(1f)
+                            )
+                        }
 
                         if (movie.category.isNotEmpty()) {
-                            Spacer(modifier = Modifier.height(6.dp))
+                            Spacer(modifier = Modifier.height(14.dp))
                             Text(
                                 text = "Thể loại: ${movie.category.joinToString(", ") { it.name }}",
                                 color = TextSecondary,
-                                fontSize = 13.sp
+                                fontSize = 12.sp,
+                                modifier = Modifier.fillMaxWidth()
                             )
                         }
 
-                        Spacer(modifier = Modifier.height(12.dp))
-                        val cleanContent = movie.content.replace(Regex("<[^>]*>"), "").trim()
-                        Text(
-                            text = cleanContent,
-                            color = TextPrimary.copy(alpha = 0.88f),
-                            fontSize = 14.sp,
-                            lineHeight = 20.sp,
-                            maxLines = 4,
-                            overflow = TextOverflow.Ellipsis
+                        if (cleanContent.isNotBlank()) {
+                            Spacer(modifier = Modifier.height(8.dp))
+                            Text(
+                                text = cleanContent,
+                                color = TextPrimary.copy(alpha = 0.86f),
+                                fontSize = 13.sp,
+                                lineHeight = 20.sp,
+                                maxLines = if (expandDesc) 20 else 3,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clickable { expandDesc = !expandDesc }
+                            )
+                        }
+                    }
+                }
+            } else {
+                // TABLET / TV WIDE 2-COLUMN LAYOUT
+                item {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(26.dp)
+                    ) {
+                        AsyncImage(
+                            model = movie.fullPosterUrl(),
+                            contentDescription = movie.name,
+                            contentScale = ContentScale.Crop,
+                            modifier = Modifier
+                                .width(176.dp)
+                                .aspectRatio(2f / 3f)
+                                .clip(RoundedCornerShape(14.dp))
+                                .border(1.dp, Color.White.copy(alpha = 0.16f), RoundedCornerShape(14.dp))
                         )
 
-                        Spacer(modifier = Modifier.height(18.dp))
-
-                        Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-                            val currentEps = servers.getOrNull(selectedServer)?.serverData.orEmpty()
-                            if (currentEps.isNotEmpty()) {
-                                val resumeEpIndex = savedProgress?.let { prog ->
-                                    currentEps.indexOfFirst { it.slug == prog.episodeSlug }.takeIf { it >= 0 }
-                                } ?: 0
-                                val playLabel = if (savedProgress != null) {
-                                    "Tiếp tục Tập ${currentEps[resumeEpIndex].name}"
-                                } else {
-                                    "Xem Ngay"
-                                }
-                                var playFocused by remember { mutableStateOf(false) }
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    modifier = Modifier
-                                        .clip(RoundedCornerShape(8.dp))
-                                        .background(if (playFocused) AccentOrangeLight else AccentOrange)
-                                        .border(
-                                            BorderStroke(if (playFocused) 2.5.dp else 0.dp, Color.White),
-                                            RoundedCornerShape(8.dp)
-                                        )
-                                        .onFocusChanged { playFocused = it.isFocused }
-                                        .focusable()
-                                        .clickable {
-                                            val startPos = if (savedProgress?.episodeSlug == currentEps[resumeEpIndex].slug) {
-                                                savedProgress.positionMs
-                                            } else 0L
-                                            onPlayEpisode(movie, servers, selectedServer, resumeEpIndex, startPos)
-                                        }
-                                        .padding(horizontal = 22.dp, vertical = 12.dp)
-                                ) {
-                                    Icon(Icons.Default.PlayArrow, contentDescription = null, tint = Color.White)
-                                    Spacer(modifier = Modifier.width(6.dp))
-                                    Text(playLabel, color = Color.White, fontWeight = FontWeight.Bold, fontSize = 15.sp)
-                                }
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = movie.name,
+                                color = TextPrimary,
+                                fontSize = 28.sp,
+                                lineHeight = 34.sp,
+                                fontWeight = FontWeight.ExtraBold
+                            )
+                            if (movie.originName.isNotBlank()) {
+                                Spacer(modifier = Modifier.height(4.dp))
+                                Text(
+                                    text = movie.originName,
+                                    color = AccentGold,
+                                    fontSize = 15.sp,
+                                    fontWeight = FontWeight.Medium
+                                )
                             }
 
-                            var favFocused by remember { mutableStateOf(false) }
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                modifier = Modifier
-                                    .clip(RoundedCornerShape(8.dp))
-                                    .background(SurfaceElevated)
-                                    .border(
-                                        BorderStroke(if (favFocused) 2.5.dp else 1.dp, if (favFocused) AccentOrange else Color.White.copy(alpha = 0.2f)),
-                                        RoundedCornerShape(8.dp)
-                                    )
-                                    .onFocusChanged { favFocused = it.isFocused }
-                                    .focusable()
-                                    .clickable {
-                                        isFav = localStore.toggleFavorite(
-                                            FavoriteItem(
-                                                slug = movie.slug,
-                                                name = movie.name,
-                                                originName = movie.originName,
-                                                posterUrl = movie.fullPosterUrl(),
-                                                thumbUrl = movie.fullThumbUrl(),
-                                                year = movie.year,
-                                                addedAt = System.currentTimeMillis()
-                                            )
-                                        )
-                                    }
-                                    .padding(horizontal = 18.dp, vertical = 12.dp)
-                            ) {
-                                Icon(
-                                    imageVector = if (isFav) Icons.Default.Favorite else Icons.Default.FavoriteBorder,
-                                    contentDescription = null,
-                                    tint = if (isFav) AccentOrange else Color.White
-                                )
-                                Spacer(modifier = Modifier.width(6.dp))
+                            Spacer(modifier = Modifier.height(10.dp))
+
+                            if (metaParts.isNotEmpty()) {
                                 Text(
-                                    text = if (isFav) "Đã Thích" else "Yêu Thích",
-                                    color = Color.White,
-                                    fontWeight = FontWeight.SemiBold,
-                                    fontSize = 15.sp
+                                    text = metaParts.joinToString("  •  "),
+                                    color = TextPrimary.copy(alpha = 0.9f),
+                                    fontSize = 13.sp,
+                                    fontWeight = FontWeight.SemiBold
+                                )
+                            }
+
+                            if (movie.category.isNotEmpty()) {
+                                Spacer(modifier = Modifier.height(6.dp))
+                                Text(
+                                    text = "Thể loại: ${movie.category.joinToString(", ") { it.name }}",
+                                    color = TextSecondary,
+                                    fontSize = 13.sp
+                                )
+                            }
+
+                            if (cleanContent.isNotBlank()) {
+                                Spacer(modifier = Modifier.height(12.dp))
+                                Text(
+                                    text = cleanContent,
+                                    color = TextPrimary.copy(alpha = 0.86f),
+                                    fontSize = 14.sp,
+                                    lineHeight = 21.sp,
+                                    maxLines = 4,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+
+                            Spacer(modifier = Modifier.height(20.dp))
+
+                            Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                                if (currentEps.isNotEmpty()) {
+                                    DetailPrimaryButton(
+                                        label = playLabel,
+                                        onClick = ::triggerPlay
+                                    )
+                                }
+                                DetailFavoriteButton(
+                                    isFav = isFav,
+                                    onClick = ::triggerFavorite
                                 )
                             }
                         }
@@ -273,11 +401,11 @@ fun DetailScreen(
 
             if (servers.isNotEmpty()) {
                 item {
-                    Spacer(modifier = Modifier.height(26.dp))
+                    Spacer(modifier = Modifier.height(24.dp))
                     Text(
                         text = "Chọn Server",
                         color = TextPrimary,
-                        fontSize = 17.sp,
+                        fontSize = 16.sp,
                         fontWeight = FontWeight.Bold
                     )
                     Spacer(modifier = Modifier.height(10.dp))
@@ -292,35 +420,40 @@ fun DetailScreen(
                     }
                 }
 
-                val eps = servers.getOrNull(selectedServer)?.serverData.orEmpty()
-                if (eps.isNotEmpty()) {
+                if (currentEps.isNotEmpty()) {
                     item {
-                        Spacer(modifier = Modifier.height(22.dp))
+                        Spacer(modifier = Modifier.height(20.dp))
                         Text(
-                            text = "Danh Sách Tập (${eps.size})",
+                            text = "Danh Sách Tập (${currentEps.size})",
                             color = TextPrimary,
-                            fontSize = 17.sp,
+                            fontSize = 16.sp,
                             fontWeight = FontWeight.Bold
                         )
                         Spacer(modifier = Modifier.height(12.dp))
                     }
 
-                    val chunked = eps.withIndex().chunked(epCols)
+                    val chunked = currentEps.withIndex().chunked(epCols)
                     items(chunked.size) { rowIdx ->
                         Row(
                             horizontalArrangement = Arrangement.spacedBy(10.dp),
-                            modifier = Modifier.padding(bottom = 10.dp)
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(bottom = 10.dp)
                         ) {
                             chunked[rowIdx].forEach { (epIdx, ep) ->
                                 val isWatchedEp = savedProgress?.episodeSlug == ep.slug
                                 EpisodeButton(
                                     label = if (ep.name.all { it.isDigit() }) "Tập ${ep.name}" else ep.name,
                                     isCurrent = isWatchedEp,
+                                    modifier = Modifier.weight(1f),
                                     onClick = {
                                         val startPos = if (isWatchedEp) savedProgress?.positionMs ?: 0L else 0L
                                         onPlayEpisode(movie, servers, selectedServer, epIdx, startPos)
                                     }
                                 )
+                            }
+                            repeat(epCols - chunked[rowIdx].size) {
+                                Spacer(modifier = Modifier.weight(1f))
                             }
                         }
                     }
@@ -331,30 +464,105 @@ fun DetailScreen(
 }
 
 @Composable
+private fun DetailPrimaryButton(
+    label: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    var focused by remember { mutableStateOf(false) }
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.Center,
+        modifier = modifier
+            .clip(RoundedCornerShape(24.dp))
+            .background(if (focused) Color.White else AccentGold)
+            .border(
+                BorderStroke(if (focused) 2.5.dp else 0.dp, AccentGold),
+                RoundedCornerShape(24.dp)
+            )
+            .onFocusChanged { focused = it.isFocused }
+            .focusable()
+            .clickable { onClick() }
+            .padding(horizontal = 20.dp, vertical = 13.dp)
+    ) {
+        Icon(Icons.Default.PlayArrow, contentDescription = null, tint = BgDark, modifier = Modifier.size(20.dp))
+        Spacer(modifier = Modifier.width(6.dp))
+        Text(
+            text = label,
+            color = BgDark,
+            fontWeight = FontWeight.ExtraBold,
+            fontSize = 14.sp,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
+    }
+}
+
+@Composable
+private fun DetailFavoriteButton(
+    isFav: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    var focused by remember { mutableStateOf(false) }
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.Center,
+        modifier = modifier
+            .clip(RoundedCornerShape(24.dp))
+            .background(SurfaceElevated)
+            .border(
+                BorderStroke(if (focused) 2.5.dp else 1.dp, if (focused) AccentGold else Color.White.copy(alpha = 0.2f)),
+                RoundedCornerShape(24.dp)
+            )
+            .onFocusChanged { focused = it.isFocused }
+            .focusable()
+            .clickable { onClick() }
+            .padding(horizontal = 16.dp, vertical = 13.dp)
+    ) {
+        Icon(
+            imageVector = if (isFav) Icons.Default.Favorite else Icons.Default.FavoriteBorder,
+            contentDescription = null,
+            tint = if (isFav) AccentGold else Color.White,
+            modifier = Modifier.size(18.dp)
+        )
+        Spacer(modifier = Modifier.width(6.dp))
+        Text(
+            text = if (isFav) "Đã Thích" else "Yêu Thích",
+            color = Color.White,
+            fontWeight = FontWeight.SemiBold,
+            fontSize = 14.sp,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
+    }
+}
+
+@Composable
 private fun EpisodeButton(
     label: String,
     isCurrent: Boolean,
+    modifier: Modifier = Modifier,
     onClick: () -> Unit
 ) {
     var focused by remember { mutableStateOf(false) }
     Box(
         contentAlignment = Alignment.Center,
-        modifier = Modifier
-            .widthIn(min = 92.dp)
+        modifier = modifier
             .clip(RoundedCornerShape(8.dp))
             .background(
                 when {
-                    focused -> AccentOrange
-                    isCurrent -> AccentOrange.copy(alpha = 0.28f)
+                    focused -> AccentGold
+                    isCurrent -> AccentGold.copy(alpha = 0.22f)
                     else -> SurfaceElevated
                 }
             )
             .border(
                 BorderStroke(
-                    width = if (focused) 2.5.dp else 1.dp,
+                    width = if (focused) 2.dp else 1.dp,
                     color = when {
                         focused -> Color.White
-                        isCurrent -> AccentOrange
+                        isCurrent -> AccentGold
                         else -> Color.White.copy(alpha = 0.12f)
                     }
                 ),
@@ -363,13 +571,15 @@ private fun EpisodeButton(
             .onFocusChanged { focused = it.isFocused }
             .focusable()
             .clickable { onClick() }
-            .padding(horizontal = 14.dp, vertical = 10.dp)
+            .padding(horizontal = 8.dp, vertical = 10.dp)
     ) {
         Text(
             text = label,
-            color = Color.White,
+            color = if (focused) BgDark else Color.White,
             fontSize = 13.sp,
-            fontWeight = if (focused || isCurrent) FontWeight.Bold else FontWeight.Medium
+            fontWeight = if (focused || isCurrent) FontWeight.Bold else FontWeight.Medium,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
         )
     }
 }

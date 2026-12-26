@@ -163,6 +163,9 @@ fun VSMovTvApp(localStore: LocalStore) {
                 slug = screen.slug,
                 source = screen.source,
                 localStore = localStore,
+                onBack = {
+                    currentScreen = AppScreen.Main(screen.returnTab)
+                },
                 onPlayEpisode = { movie, servers, srvIdx, epIdx, startPos ->
                     currentScreen = AppScreen.Player(
                         movie = movie,

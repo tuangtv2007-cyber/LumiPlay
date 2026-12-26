@@ -6,7 +6,9 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -30,13 +32,19 @@ fun SettingsScreen(localStore: LocalStore) {
     var statusMessage by remember { mutableStateOf<String?>(null) }
     var isTesting by remember { mutableStateOf(false) }
 
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(BgDark)
-            .padding(horizontal = 32.dp, vertical = 28.dp),
-        verticalArrangement = Arrangement.spacedBy(18.dp)
-    ) {
+    BoxWithConstraints(modifier = Modifier.fillMaxSize().background(BgDark)) {
+        val isCompact = maxWidth < 600.dp
+        val cardWidthFraction = if (isCompact) 1f else 0.75f
+        val hPad = if (isCompact) 16.dp else 32.dp
+
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .statusBarsPadding()
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = hPad, vertical = 20.dp),
+            verticalArrangement = Arrangement.spacedBy(18.dp)
+        ) {
         Text(
             text = "Cài Đặt Ứng Dụng",
             color = TextPrimary,
@@ -46,7 +54,7 @@ fun SettingsScreen(localStore: LocalStore) {
 
         Column(
             modifier = Modifier
-                .fillMaxWidth(0.75f)
+                .fillMaxWidth(cardWidthFraction)
                 .clip(RoundedCornerShape(12.dp))
                 .background(SurfaceDark)
                 .border(1.dp, Color.White.copy(alpha = 0.08f), RoundedCornerShape(12.dp))
@@ -135,7 +143,7 @@ fun SettingsScreen(localStore: LocalStore) {
 
         Column(
             modifier = Modifier
-                .fillMaxWidth(0.75f)
+                .fillMaxWidth(cardWidthFraction)
                 .clip(RoundedCornerShape(12.dp))
                 .background(SurfaceDark)
                 .border(1.dp, Color.White.copy(alpha = 0.08f), RoundedCornerShape(12.dp))
@@ -157,6 +165,7 @@ fun SettingsScreen(localStore: LocalStore) {
                 }
             )
         }
+    }
     }
 }
 

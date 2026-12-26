@@ -5,9 +5,9 @@ import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.Color
 
-val BgDark = Color(0xFF11131B)
-val SurfaceDark = Color(0xFF1B1E2B)
-val SurfaceElevated = Color(0xFF252A3B)
+val BgDark = Color(0xFF0D0F17)
+val SurfaceDark = Color(0xFF161925)
+val SurfaceElevated = Color(0xFF222738)
 val AccentGold = Color(0xFFFFD875)
 val AccentOrange = Color(0xFFF97316)
 val AccentOrangeLight = Color(0xFFFB923C)
@@ -18,7 +18,7 @@ val FocusBorder = Color(0xFFFFD875)
 
 private val DarkColors = darkColorScheme(
     primary = AccentGold,
-    onPrimary = Color(0xFF11131B),
+    onPrimary = Color(0xFF0D0F17),
     secondary = AccentOrange,
     background = BgDark,
     surface = SurfaceDark,

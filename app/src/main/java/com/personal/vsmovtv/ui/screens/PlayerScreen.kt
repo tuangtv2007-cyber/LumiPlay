@@ -18,9 +18,12 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.focusable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -331,27 +334,49 @@ fun PlayerScreen(
                     )
             ) {
                 // Top bar
-                Column(
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
                     modifier = Modifier
                         .align(Alignment.TopStart)
-                        .padding(28.dp)
+                        .statusBarsPadding()
+                        .padding(horizontal = 20.dp, vertical = 16.dp)
                 ) {
-                    Text(
-                        text = movie.name,
-                        color = Color.White,
-                        fontSize = 22.sp,
-                        fontWeight = FontWeight.Bold
-                    )
-                    currentEpisode?.let { ep ->
-                        Text(
-                            text = "Tập ${ep.name}  •  ${servers.getOrNull(serverIndex)?.cleanServerName().orEmpty()}",
-                            color = AccentOrangeLight,
-                            fontSize = 14.sp
-                        )
+                    if (!BuildConfig.IS_TV) {
+                        Box(
+                            contentAlignment = Alignment.Center,
+                            modifier = Modifier
+                                .size(40.dp)
+                                .clip(RoundedCornerShape(20.dp))
+                                .background(Color.Black.copy(alpha = 0.55f))
+                                .clickable { onBack() }
+                        ) {
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                                contentDescription = "Quay lại",
+                                tint = Color.White,
+                                modifier = Modifier.size(20.dp)
+                            )
+                        }
+                        Spacer(modifier = Modifier.width(12.dp))
                     }
-                    errorMessage?.let {
-                        Spacer(modifier = Modifier.height(6.dp))
-                        Text(text = it, color = Color(0xFFFCA5A5), fontSize = 13.sp)
+                    Column {
+                        Text(
+                            text = movie.name,
+                            color = Color.White,
+                            fontSize = 20.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+                        currentEpisode?.let { ep ->
+                            Text(
+                                text = "Tập ${ep.name}  •  ${servers.getOrNull(serverIndex)?.cleanServerName().orEmpty()}",
+                                color = AccentGold,
+                                fontSize = 13.sp
+                            )
+                        }
+                        errorMessage?.let {
+                            Spacer(modifier = Modifier.height(6.dp))
+                            Text(text = it, color = Color(0xFFFCA5A5), fontSize = 13.sp)
+                        }
                     }
                 }
 
@@ -385,8 +410,9 @@ fun PlayerScreen(
                     Spacer(modifier = Modifier.height(16.dp))
 
                     Row(
-                        horizontalArrangement = Arrangement.spacedBy(14.dp),
-                        verticalAlignment = Alignment.CenterVertically
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier.horizontalScroll(rememberScrollState())
                     ) {
                         PlayerControlBtn(
                             icon = Icons.Default.Replay10,
