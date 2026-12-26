@@ -58,7 +58,6 @@ import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.hls.HlsMediaSource
 import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.media3.ui.PlayerView
-import com.personal.vsmovtv.BuildConfig
 import com.personal.vsmovtv.data.api.StreamResolver
 import com.personal.vsmovtv.data.api.VsmovApi
 import com.personal.vsmovtv.data.local.LocalStore
@@ -81,6 +80,7 @@ fun PlayerScreen(
     localStore: LocalStore,
     onBack: () -> Unit
 ) {
+    val isTv = LocalIsTv.current
     val context = LocalContext.current
     val activity = context as? Activity
     var serverIndex by remember { mutableIntStateOf(initialServerIndex) }
@@ -242,7 +242,7 @@ fun PlayerScreen(
     }
 
     LaunchedEffect(showControls) {
-        if (showControls && !useWebView && BuildConfig.IS_TV) {
+        if (showControls && !useWebView && isTv) {
             runCatching { playPauseFocus.requestFocus() }
         }
     }

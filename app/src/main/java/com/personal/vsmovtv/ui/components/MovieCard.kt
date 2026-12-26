@@ -24,7 +24,6 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
-import com.personal.vsmovtv.BuildConfig
 import com.personal.vsmovtv.data.model.MovieItem
 import com.personal.vsmovtv.data.model.WatchHistoryItem
 import com.personal.vsmovtv.ui.theme.*
@@ -37,6 +36,7 @@ fun MoviePosterCard(
     fillWidth: Boolean = false,
     modifier: Modifier = Modifier
 ) {
+    val isTv = LocalIsTv.current
     var isFocused by remember { mutableStateOf(false) }
     val scale by animateFloatAsState(
         targetValue = if (isFocused) 1.06f else 1f,
@@ -48,7 +48,7 @@ fun MoviePosterCard(
         modifier = modifier
             .then(
                 if (fillWidth) Modifier.fillMaxWidth()
-                else Modifier.width(if (BuildConfig.IS_TV) 148.dp else 110.dp)
+                else Modifier.width(if (isTv) 148.dp else 110.dp)
             )
             .scale(scale)
             .onFocusChanged { isFocused = it.isFocused }
@@ -161,7 +161,7 @@ fun MoviePosterCard(
         Text(
             text = movie.name,
             color = if (isFocused) AccentGold else TextPrimary,
-            fontSize = if (BuildConfig.IS_TV) 13.sp else 11.sp,
+            fontSize = if (isTv) 13.sp else 11.sp,
             fontWeight = if (isFocused) FontWeight.Bold else FontWeight.Medium,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis
@@ -171,7 +171,7 @@ fun MoviePosterCard(
             Text(
                 text = movie.originName,
                 color = TextSecondary,
-                fontSize = if (BuildConfig.IS_TV) 11.sp else 10.sp,
+                fontSize = if (isTv) 11.sp else 10.sp,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
@@ -185,6 +185,7 @@ fun ContinueWatchingCard(
     onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val isTv = LocalIsTv.current
     var isFocused by remember { mutableStateOf(false) }
     val scale by animateFloatAsState(
         targetValue = if (isFocused) 1.05f else 1f,
@@ -197,7 +198,7 @@ fun ContinueWatchingCard(
 
     Column(
         modifier = modifier
-            .width(if (BuildConfig.IS_TV) 240.dp else 184.dp)
+            .width(if (isTv) 240.dp else 184.dp)
             .scale(scale)
             .onFocusChanged { isFocused = it.isFocused }
             .focusable()
@@ -206,7 +207,7 @@ fun ContinueWatchingCard(
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(if (BuildConfig.IS_TV) 136.dp else 104.dp)
+                .height(if (isTv) 136.dp else 104.dp)
                 .clip(RoundedCornerShape(10.dp))
                 .background(SurfaceDark)
                 .border(

@@ -23,7 +23,6 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.personal.vsmovtv.BuildConfig
 import com.personal.vsmovtv.data.api.VsmovApi
 import com.personal.vsmovtv.data.model.MovieItem
 import com.personal.vsmovtv.data.model.TaxonomyItem
@@ -39,6 +38,7 @@ fun BrowseScreen(
     mode: BrowseMode,
     onMovieClick: (String) -> Unit
 ) {
+    val isTv = LocalIsTv.current
     var activeMode by remember(mode) { mutableStateOf(mode) }
     var categories by remember { mutableStateOf<List<TaxonomyItem>>(emptyList()) }
     var selectedSlug by remember(activeMode) {
@@ -115,14 +115,14 @@ fun BrowseScreen(
         }
 
         Text(
-            text = if (BuildConfig.IS_TV) headerTitle else "Khám Phá",
+            text = if (isTv) headerTitle else "Khám Phá",
             color = TextPrimary,
-            fontSize = 24.sp,
+            fontSize = if (isTv) 22.sp else 19.sp,
             fontWeight = FontWeight.Bold,
-            modifier = Modifier.padding(horizontal = if (BuildConfig.IS_TV) 28.dp else 16.dp)
+            modifier = Modifier.padding(horizontal = if (isTv) 28.dp else 16.dp)
         )
 
-        if (!BuildConfig.IS_TV) {
+        if (!isTv) {
             Spacer(modifier = Modifier.height(10.dp))
             LazyRow(
                 contentPadding = PaddingValues(horizontal = 16.dp),
@@ -146,7 +146,7 @@ fun BrowseScreen(
         if (activeMode == BrowseMode.CATEGORIES && categories.isNotEmpty()) {
             Spacer(modifier = Modifier.height(12.dp))
             LazyRow(
-                contentPadding = PaddingValues(horizontal = if (BuildConfig.IS_TV) 28.dp else 16.dp),
+                contentPadding = PaddingValues(horizontal = if (isTv) 28.dp else 16.dp),
                 horizontalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 items(categories, key = { it.slug }) { cat ->
@@ -165,7 +165,7 @@ fun BrowseScreen(
             }
             Spacer(modifier = Modifier.height(12.dp))
             LazyRow(
-                contentPadding = PaddingValues(horizontal = if (BuildConfig.IS_TV) 28.dp else 16.dp),
+                contentPadding = PaddingValues(horizontal = if (isTv) 28.dp else 16.dp),
                 horizontalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 items(quickTabs) { (slug, label) ->
@@ -226,7 +226,7 @@ fun FilterChipItem(
     onClick: () -> Unit
 ) {
     var focused by remember { mutableStateOf(false) }
-    val isTv = BuildConfig.IS_TV
+    val isTv = LocalIsTv.current
     Box(
         modifier = Modifier
             .clip(RoundedCornerShape(16.dp))

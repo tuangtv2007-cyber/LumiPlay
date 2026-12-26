@@ -9,27 +9,12 @@ android {
     compileSdk = 34
 
     defaultConfig {
-        applicationId = "com.personal.vsmovtv"
+        applicationId = "com.personal.vsmov"
         minSdk = 21
         targetSdk = 34
-        versionCode = 6
-        versionName = "3.1.0"
-    }
-
-    flavorDimensions += "device"
-    productFlavors {
-        create("tv") {
-            dimension = "device"
-            applicationId = "com.personal.vsmovtv"
-            resValue("string", "app_name", "VSMov TV")
-            buildConfigField("boolean", "IS_TV", "true")
-        }
-        create("mobile") {
-            dimension = "device"
-            applicationId = "com.personal.vsmovmobile"
-            resValue("string", "app_name", "VSMov Mobile")
-            buildConfigField("boolean", "IS_TV", "false")
-        }
+        versionCode = 7
+        versionName = "4.0.0"
+        resValue("string", "app_name", "VSMov")
     }
 
     buildTypes {

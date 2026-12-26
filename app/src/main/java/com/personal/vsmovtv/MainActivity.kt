@@ -58,6 +58,7 @@ private val MobileBottomTabs = listOf(
 
 sealed interface AppScreen {
     data class Main(val tab: NavTab) : AppScreen
+    data class Section(val title: String, val sectionKey: String, val returnTab: NavTab) : AppScreen
     data class Detail(val slug: String, val source: String, val returnTab: NavTab) : AppScreen
     data class Player(
         val movie: MovieDetail,
@@ -76,14 +77,17 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         val localStore = LocalStore(applicationContext)
         localStore.applyActiveSourcesToClients()
+        val tvMode = isAndroidTv(applicationContext)
 
-        if (BuildConfig.IS_TV) {
+        if (tvMode) {
             requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE
         }
 
         setContent {
-            VSMovTVTheme {
-                VSMovTvApp(localStore = localStore)
+            CompositionLocalProvider(LocalIsTv provides tvMode) {
+                VSMovTVTheme {
+                    VSMovTvApp(localStore = localStore)
+                }
             }
         }
     }
@@ -92,13 +96,14 @@ class MainActivity : ComponentActivity() {
 @Composable
 fun VSMovTvApp(localStore: LocalStore) {
     val scope = rememberCoroutineScope()
+    val isTv = LocalIsTv.current
     val activity = LocalContext.current as? Activity
     var currentTab by remember { mutableStateOf(NavTab.HOME) }
     var currentScreen by remember { mutableStateOf<AppScreen>(AppScreen.Main(NavTab.HOME)) }
 
     // On Mobile, lock landscape while playing video, restore sensor when leaving player
     LaunchedEffect(currentScreen) {
-        if (!BuildConfig.IS_TV && activity != null) {
+        if (!isTv && activity != null) {
             activity.requestedOrientation = if (currentScreen is AppScreen.Player) {
                 ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
             } else {
@@ -181,13 +186,25 @@ fun VSMovTvApp(localStore: LocalStore) {
             )
         }
 
+        is AppScreen.Section -> {
+            BackHandler {
+                currentScreen = AppScreen.Main(screen.returnTab)
+            }
+            SectionDetailScreen(
+                title = screen.title,
+                sectionKey = screen.sectionKey,
+                onBack = { currentScreen = AppScreen.Main(screen.returnTab) },
+                onMovieClick = { slug, source -> openMovie(slug, source) }
+            )
+        }
+
         is AppScreen.Main -> {
             BoxWithConstraints(
                 modifier = Modifier
                     .fillMaxSize()
                     .background(BgDark)
             ) {
-                val useFullRail = BuildConfig.IS_TV || maxWidth >= 900.dp
+                val useFullRail = isTv || maxWidth >= 900.dp
                 val useCompactRail = !useFullRail && maxWidth >= 600.dp
 
                 if (useFullRail || useCompactRail) {
@@ -210,9 +227,8 @@ fun VSMovTvApp(localStore: LocalStore) {
                                 localStore = localStore,
                                 onMovieClick = ::openMovie,
                                 onContinueClick = ::resumeHistory,
-                                onSelectTab = { tab ->
-                                    currentTab = tab
-                                    currentScreen = AppScreen.Main(tab)
+                                onSeeAllSection = { title, key ->
+                                    currentScreen = AppScreen.Section(title, key, currentTab)
                                 }
                             )
                         }
@@ -271,9 +287,8 @@ fun VSMovTvApp(localStore: LocalStore) {
                                 localStore = localStore,
                                 onMovieClick = ::openMovie,
                                 onContinueClick = ::resumeHistory,
-                                onSelectTab = { tab ->
-                                    currentTab = tab
-                                    currentScreen = AppScreen.Main(tab)
+                                onSeeAllSection = { title, key ->
+                                    currentScreen = AppScreen.Section(title, key, currentTab)
                                 }
                             )
                         }
@@ -290,14 +305,14 @@ private fun MainTabContent(
     localStore: LocalStore,
     onMovieClick: (String, String) -> Unit,
     onContinueClick: (WatchHistoryItem) -> Unit,
-    onSelectTab: (NavTab) -> Unit
+    onSeeAllSection: (String, String) -> Unit
 ) {
     when (currentTab) {
         NavTab.HOME -> HomeScreen(
             localStore = localStore,
             onMovieClick = onMovieClick,
             onContinueClick = onContinueClick,
-            onTopicClick = { onSelectTab(NavTab.CATEGORIES) }
+            onSeeAllSection = onSeeAllSection
         )
         NavTab.SERIES -> BrowseScreen(
             mode = BrowseMode.SERIES,

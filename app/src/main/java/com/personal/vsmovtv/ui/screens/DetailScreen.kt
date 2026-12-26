@@ -33,7 +33,6 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
-import com.personal.vsmovtv.BuildConfig
 import com.personal.vsmovtv.data.api.CobephimApi
 import com.personal.vsmovtv.data.api.VsmovApi
 import com.personal.vsmovtv.data.local.LocalStore
@@ -166,7 +165,8 @@ fun DetailScreen(
     }
 
     BoxWithConstraints(modifier = Modifier.fillMaxSize().background(BgDark)) {
-        val screenClass = screenClassFor(maxWidth, BuildConfig.IS_TV)
+        val isTv = LocalIsTv.current
+        val screenClass = screenClassFor(maxWidth, isTv)
         val isCompact = screenClass == ScreenClass.COMPACT
         val hPad = horizontalPaddingFor(screenClass)
         val epCols = when (screenClass) {
@@ -213,7 +213,7 @@ fun DetailScreen(
             )
         ) {
             // Top back button for touchscreens
-            if (!BuildConfig.IS_TV) {
+            if (!isTv) {
                 item {
                     Box(
                         contentAlignment = Alignment.Center,

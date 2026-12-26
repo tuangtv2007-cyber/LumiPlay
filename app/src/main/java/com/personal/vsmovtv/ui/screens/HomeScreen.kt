@@ -1,5 +1,6 @@
 package com.personal.vsmovtv.ui.screens
 
+import androidx.compose.animation.Crossfade
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -10,6 +11,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.PlayArrow
@@ -31,7 +33,6 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import coil.compose.AsyncImage
-import com.personal.vsmovtv.BuildConfig
 import com.personal.vsmovtv.data.api.CobephimApi
 import com.personal.vsmovtv.data.api.VsmovApi
 import com.personal.vsmovtv.data.local.LocalStore
@@ -42,9 +43,11 @@ import com.personal.vsmovtv.ui.components.MoviePosterCard
 import com.personal.vsmovtv.ui.theme.*
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
 
 data class HomeSection(
     val title: String,
+    val sectionKey: String,
     val items: List<MovieItem>,
     val showSourceBadge: Boolean = false
 )
@@ -58,12 +61,12 @@ data class TopicCardData(
 )
 
 private val HomeTopics = listOf(
-    TopicCardData("Phim Bộ Hot", "Cập nhật mỗi ngày", Color(0xFF3B82F6), Color(0xFF1D4ED8), "phim-bo"),
-    TopicCardData("Chiếu Rạp", "Bom tấn màn ảnh", Color(0xFF8B5CF6), Color(0xFF5B21B6), "chieu-rap"),
-    TopicCardData("Thuyết Minh", "Dễ xem trên TV", Color(0xFF14B8A6), Color(0xFF0F766E), "thuyet-minh"),
-    TopicCardData("Hành Động", "Kịch tính mãn nhãn", Color(0xFFEF4444), Color(0xFF991B1B), "hanh-dong"),
-    TopicCardData("Hoạt Hình", "Anime & Gia đình", Color(0xFFF59E0B), Color(0xFFB45309), "hoat-hinh"),
-    TopicCardData("Viễn Tưởng", "Thế giới tương lai", Color(0xFFEC4899), Color(0xFF9D174D), "vien-tuong")
+    TopicCardData("Phim Bộ Hot", "Cập nhật mỗi ngày", Color(0xFF3B82F6), Color(0xFF1D4ED8), "list:phim-bo"),
+    TopicCardData("Chiếu Rạp", "Bom tấn màn ảnh", Color(0xFF8B5CF6), Color(0xFF5B21B6), "list:chieu-rap"),
+    TopicCardData("Thuyết Minh", "Dễ xem trên TV", Color(0xFF14B8A6), Color(0xFF0F766E), "list:thuyet-minh"),
+    TopicCardData("Hành Động", "Kịch tính mãn nhãn", Color(0xFFEF4444), Color(0xFF991B1B), "cat:hanh-dong"),
+    TopicCardData("Hoạt Hình", "Anime & Gia đình", Color(0xFFF59E0B), Color(0xFFB45309), "cat:hoat-hinh"),
+    TopicCardData("Viễn Tưởng", "Thế giới tương lai", Color(0xFFEC4899), Color(0xFF9D174D), "cat:vien-tuong")
 )
 
 @Composable
@@ -71,8 +74,9 @@ fun HomeScreen(
     localStore: LocalStore,
     onMovieClick: (slug: String, source: String) -> Unit,
     onContinueClick: (WatchHistoryItem) -> Unit,
-    onTopicClick: (categorySlug: String) -> Unit = {}
+    onSeeAllSection: (title: String, sectionKey: String) -> Unit
 ) {
+    val isTv = LocalIsTv.current
     val history by localStore.history.collectAsState()
     val currentBaseUrl by localStore.baseUrl.collectAsState()
     val manualRefreshToken by localStore.manualRefreshToken.collectAsState()
@@ -95,6 +99,15 @@ fun HomeScreen(
         }
         lifecycleOwner.lifecycle.addObserver(observer)
         onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
+
+    // Auto-slide Hero Banner every 6 seconds
+    LaunchedEffect(featuredMovies.size) {
+        if (featuredMovies.size <= 1) return@LaunchedEffect
+        while (true) {
+            delay(6000L)
+            heroIndex = (heroIndex + 1) % featuredMovies.size
+        }
     }
 
     LaunchedEffect(currentBaseUrl, refreshTrigger, manualRefreshToken) {
@@ -134,14 +147,24 @@ fun HomeScreen(
                 val anime = animeDeferred.await()
                 val action = actionDeferred.await()
 
-                featuredMovies = (cobephimHot.take(6).ifEmpty { latest.take(6) })
+                // Interleave top hot movies from BOTH Cobephim and VSMOV for the auto-sliding banner
+                val mixed = mutableListOf<MovieItem>()
+                val cTop = cobephimHot.take(4)
+                val vTop = latest.take(4)
+                val maxLen = maxOf(cTop.size, vTop.size)
+                for (i in 0 until maxLen) {
+                    if (i < cTop.size) mixed.add(cTop[i])
+                    if (i < vTop.size) mixed.add(vTop[i])
+                }
+                featuredMovies = mixed
+
                 sections = listOf(
-                    HomeSection("Đang Hot Trên Cobephim", cobephimHot, showSourceBadge = true),
-                    HomeSection("Phim Mới Cập Nhật (VSMOV)", latest),
-                    HomeSection("Phim Bộ Đang Hot", series),
-                    HomeSection("Phim Lẻ Chọn Lọc", movies),
-                    HomeSection("Hoạt Hình", anime),
-                    HomeSection("Hành Động", action)
+                    HomeSection("Đang Hot Trên Cobephim", "cobephim-hot", cobephimHot, showSourceBadge = true),
+                    HomeSection("Phim Mới Cập Nhật (VSMOV)", "list:phim-moi-cap-nhat", latest),
+                    HomeSection("Phim Bộ Đang Hot", "list:phim-bo", series),
+                    HomeSection("Phim Lẻ Chọn Lọc", "list:phim-le", movies),
+                    HomeSection("Hoạt Hình", "cat:hoat-hinh", anime),
+                    HomeSection("Hành Động", "cat:hanh-dong", action)
                 ).filter { it.items.isNotEmpty() }
 
                 if (sections.isEmpty()) {
@@ -165,16 +188,19 @@ fun HomeScreen(
 
     if (errorMsg != null) {
         Box(modifier = Modifier.fillMaxSize().background(BgDark), contentAlignment = Alignment.Center) {
-            Text(text = errorMsg!!, color = TextPrimary, fontSize = 16.sp)
+            Text(text = errorMsg!!, color = TextPrimary, fontSize = 15.sp)
         }
         return
     }
+
+    val hPad = if (isTv) 28.dp else 16.dp
+    val sectionTitleSize = if (isTv) 19.sp else 15.sp
 
     LazyColumn(
         modifier = Modifier
             .fillMaxSize()
             .background(BgDark),
-        contentPadding = PaddingValues(bottom = 48.dp)
+        contentPadding = PaddingValues(bottom = 40.dp)
     ) {
         if (featuredMovies.isNotEmpty()) {
             item {
@@ -188,10 +214,7 @@ fun HomeScreen(
             }
         }
 
-        // Cobephim-style colorful Topic Cards
-        val hPad = if (BuildConfig.IS_TV) 28.dp else 16.dp
-        val sectionTitleSize = if (BuildConfig.IS_TV) 19.sp else 15.sp
-
+        // Cobephim-style Topic Cards
         item {
             Column(modifier = Modifier.padding(top = 14.dp)) {
                 Text(
@@ -206,7 +229,10 @@ fun HomeScreen(
                     horizontalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
                     items(HomeTopics) { topic ->
-                        TopicCard(topic = topic, onClick = { onTopicClick(topic.categorySlug) })
+                        TopicCard(
+                            topic = topic,
+                            onClick = { onSeeAllSection(topic.title, topic.categorySlug) }
+                        )
                     }
                 }
             }
@@ -239,16 +265,40 @@ fun HomeScreen(
 
         items(sections, key = { it.title }) { section ->
             Column(modifier = Modifier.padding(top = 20.dp)) {
-                Text(
-                    text = section.title,
-                    color = TextPrimary,
-                    fontSize = sectionTitleSize,
-                    fontWeight = FontWeight.Bold,
-                    modifier = Modifier.padding(horizontal = hPad, vertical = 6.dp)
-                )
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = hPad, vertical = 6.dp)
+                ) {
+                    Text(
+                        text = section.title,
+                        color = TextPrimary,
+                        fontSize = sectionTitleSize,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f)
+                    )
+                    var seeAllFocused by remember { mutableStateOf(false) }
+                    Text(
+                        text = "Xem tất cả ›",
+                        color = if (seeAllFocused) Color.White else AccentGold,
+                        fontSize = if (isTv) 13.sp else 12.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(6.dp))
+                            .background(if (seeAllFocused) AccentGold.copy(alpha = 0.25f) else Color.Transparent)
+                            .onFocusChanged { seeAllFocused = it.isFocused }
+                            .focusable()
+                            .clickable { onSeeAllSection(section.title, section.sectionKey) }
+                            .padding(horizontal = 6.dp, vertical = 3.dp)
+                    )
+                }
                 LazyRow(
                     contentPadding = PaddingValues(horizontal = hPad),
-                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
                     items(section.items, key = { "${section.title}_${it.source}_${it.slug}" }) { movie ->
                         MoviePosterCard(
@@ -271,6 +321,7 @@ private fun CobephimStyleHeroBanner(
     onWatchClick: (MovieItem) -> Unit,
     onRefresh: () -> Unit
 ) {
+    val isTv = LocalIsTv.current
     val movie = movies[selectedIndex]
     var watchFocused by remember { mutableStateOf(false) }
     var refreshFocused by remember { mutableStateOf(false) }
@@ -278,22 +329,29 @@ private fun CobephimStyleHeroBanner(
     Box(
         modifier = Modifier
             .fillMaxWidth()
-            .height(if (BuildConfig.IS_TV) 390.dp else 305.dp)
+            .height(if (isTv) 390.dp else 320.dp)
     ) {
-        AsyncImage(
-            model = movie.fullThumbUrl(),
-            contentDescription = movie.name,
-            contentScale = ContentScale.Crop,
-            modifier = Modifier.fillMaxSize()
-        )
+        Crossfade(
+            targetState = movie,
+            animationSpec = MotionTokens.HeroCrossfade,
+            label = "heroBackdrop"
+        ) { current ->
+            AsyncImage(
+                model = current.fullThumbUrl(),
+                contentDescription = current.name,
+                contentScale = ContentScale.Crop,
+                alignment = Alignment.TopCenter,
+                modifier = Modifier.fillMaxSize()
+            )
+        }
         Box(
             modifier = Modifier
                 .fillMaxSize()
                 .background(
                     Brush.horizontalGradient(
                         colors = listOf(
-                            BgDark.copy(alpha = 0.96f),
-                            BgDark.copy(alpha = 0.62f),
+                            BgDark.copy(alpha = 0.94f),
+                            BgDark.copy(alpha = 0.55f),
                             Color.Transparent
                         )
                     )
@@ -304,8 +362,8 @@ private fun CobephimStyleHeroBanner(
                 .fillMaxSize()
                 .background(
                     Brush.verticalGradient(
-                        colors = listOf(Color.Transparent, BgDark),
-                        startY = 440f
+                        colors = listOf(BgDark.copy(alpha = 0.25f), Color.Transparent, BgDark),
+                        startY = 0f
                     )
                 )
         )
@@ -313,20 +371,24 @@ private fun CobephimStyleHeroBanner(
         Column(
             modifier = Modifier
                 .align(Alignment.BottomStart)
-                .padding(start = if (BuildConfig.IS_TV) 28.dp else 16.dp, bottom = 22.dp, end = if (BuildConfig.IS_TV) 28.dp else 16.dp)
-                .fillMaxWidth(if (BuildConfig.IS_TV) 0.56f else 1f)
+                .padding(
+                    start = if (isTv) 28.dp else 16.dp,
+                    bottom = if (isTv) 22.dp else 18.dp,
+                    end = if (isTv) 28.dp else 16.dp
+                )
+                .fillMaxWidth(if (isTv) 0.56f else 1f)
         ) {
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 val isCobephim = movie.source == "cobephim"
                 Box(
                     modifier = Modifier
                         .background(if (isCobephim) AccentGold else AccentOrange, RoundedCornerShape(5.dp))
-                        .padding(horizontal = 8.dp, vertical = 3.dp)
+                        .padding(horizontal = 7.dp, vertical = 2.dp)
                 ) {
                     Text(
-                        text = if (isCobephim) "COBEPHIM HOT" else "VSMOV",
+                        text = if (isCobephim) "COBEPHIM HOT" else "VSMOV HOT",
                         color = if (isCobephim) BgDark else Color.White,
-                        fontSize = 10.sp,
+                        fontSize = 9.sp,
                         fontWeight = FontWeight.ExtraBold
                     )
                 }
@@ -334,40 +396,40 @@ private fun CobephimStyleHeroBanner(
                     Box(
                         modifier = Modifier
                             .background(Color.White.copy(alpha = 0.14f), RoundedCornerShape(5.dp))
-                            .padding(horizontal = 8.dp, vertical = 3.dp)
+                            .padding(horizontal = 7.dp, vertical = 2.dp)
                     ) {
-                        Text(movie.year.toString(), color = TextPrimary, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                        Text(movie.year.toString(), color = TextPrimary, fontSize = 9.sp, fontWeight = FontWeight.Bold)
                     }
                 }
                 movie.quality?.takeIf { it.isNotBlank() }?.let { q ->
                     Box(
                         modifier = Modifier
                             .background(Color.White.copy(alpha = 0.14f), RoundedCornerShape(5.dp))
-                            .padding(horizontal = 8.dp, vertical = 3.dp)
+                            .padding(horizontal = 7.dp, vertical = 2.dp)
                     ) {
-                        Text(q, color = AccentGold, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                        Text(q, color = AccentGold, fontSize = 9.sp, fontWeight = FontWeight.Bold)
                     }
                 }
             }
 
-            Spacer(modifier = Modifier.height(10.dp))
+            Spacer(modifier = Modifier.height(6.dp))
 
             Text(
                 text = movie.name,
                 color = TextPrimary,
-                fontSize = if (BuildConfig.IS_TV) 30.sp else 22.sp,
-                lineHeight = if (BuildConfig.IS_TV) 36.sp else 28.sp,
+                fontSize = if (isTv) 28.sp else 21.sp,
+                lineHeight = if (isTv) 34.sp else 26.sp,
                 fontWeight = FontWeight.ExtraBold,
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis
             )
 
             if (movie.originName.isNotBlank()) {
-                Spacer(modifier = Modifier.height(4.dp))
+                Spacer(modifier = Modifier.height(2.dp))
                 Text(
                     text = movie.originName,
                     color = AccentGold,
-                    fontSize = 14.sp,
+                    fontSize = if (isTv) 13.sp else 12.sp,
                     fontWeight = FontWeight.Medium,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
@@ -375,21 +437,23 @@ private fun CobephimStyleHeroBanner(
             }
 
             movie.description?.takeIf { it.isNotBlank() }?.let { desc ->
-                Spacer(modifier = Modifier.height(8.dp))
+                Spacer(modifier = Modifier.height(6.dp))
                 Text(
                     text = desc,
                     color = TextPrimary.copy(alpha = 0.82f),
-                    fontSize = 13.sp,
-                    lineHeight = 18.sp,
+                    fontSize = 12.sp,
+                    lineHeight = 17.sp,
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis
                 )
             }
 
-            Spacer(modifier = Modifier.height(18.dp))
+            Spacer(modifier = Modifier.height(12.dp))
 
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                val isTv = BuildConfig.IS_TV
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
                     modifier = Modifier
@@ -455,14 +519,31 @@ private fun CobephimStyleHeroBanner(
                         maxLines = 1
                     )
                 }
+
+                // Mobile page indicator dots
+                if (!isTv && movies.size > 1) {
+                    Spacer(modifier = Modifier.weight(1f))
+                    Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                        movies.indices.forEach { idx ->
+                            val active = idx == selectedIndex
+                            Box(
+                                modifier = Modifier
+                                    .size(width = if (active) 14.dp else 6.dp, height = 6.dp)
+                                    .clip(CircleShape)
+                                    .background(if (active) AccentGold else Color.White.copy(alpha = 0.35f))
+                                    .clickable { onSelectIndex(idx) }
+                            )
+                        }
+                    }
+                }
             }
         }
 
-        // Cobephim-style bottom-right thumbnail switcher (TV only so it doesn't crowd mobile portrait)
-        if (BuildConfig.IS_TV) LazyRow(
+        // TV bottom-right thumbnail switcher
+        if (isTv) LazyRow(
             modifier = Modifier
                 .align(Alignment.BottomEnd)
-                .padding(end = 28.dp, bottom = 26.dp),
+                .padding(end = 28.dp, bottom = 22.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             itemsIndexed(movies) { idx, item ->
@@ -470,12 +551,12 @@ private fun CobephimStyleHeroBanner(
                 val isSelected = idx == selectedIndex
                 Box(
                     modifier = Modifier
-                        .width(74.dp)
-                        .height(44.dp)
+                        .width(70.dp)
+                        .height(42.dp)
                         .clip(RoundedCornerShape(6.dp))
                         .border(
                             BorderStroke(
-                                width = if (thumbFocused || isSelected) 2.5.dp else 1.dp,
+                                width = if (thumbFocused || isSelected) 2.dp else 1.dp,
                                 color = when {
                                     thumbFocused -> Color.White
                                     isSelected -> AccentGold
@@ -495,6 +576,7 @@ private fun CobephimStyleHeroBanner(
                         model = item.fullThumbUrl(),
                         contentDescription = item.name,
                         contentScale = ContentScale.Crop,
+                        alignment = Alignment.TopCenter,
                         modifier = Modifier.fillMaxSize()
                     )
                 }
@@ -509,7 +591,7 @@ private fun TopicCard(
     onClick: () -> Unit
 ) {
     var focused by remember { mutableStateOf(false) }
-    val isTv = BuildConfig.IS_TV
+    val isTv = LocalIsTv.current
     Box(
         modifier = Modifier
             .width(if (isTv) 164.dp else 122.dp)

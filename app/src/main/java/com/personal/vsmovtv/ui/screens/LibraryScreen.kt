@@ -18,7 +18,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.personal.vsmovtv.BuildConfig
 import com.personal.vsmovtv.data.local.LocalStore
 import com.personal.vsmovtv.data.model.MovieItem
 import com.personal.vsmovtv.data.model.WatchHistoryItem
@@ -26,6 +25,7 @@ import com.personal.vsmovtv.ui.components.ContinueWatchingCard
 import com.personal.vsmovtv.ui.components.MoviePosterCard
 import com.personal.vsmovtv.ui.theme.AccentGold
 import com.personal.vsmovtv.ui.theme.BgDark
+import com.personal.vsmovtv.ui.theme.LocalIsTv
 import com.personal.vsmovtv.ui.theme.TextPrimary
 import com.personal.vsmovtv.ui.theme.TextSecondary
 
@@ -35,9 +35,10 @@ fun LibraryScreen(
     onMovieClick: (String) -> Unit,
     onContinueClick: (WatchHistoryItem) -> Unit
 ) {
+    val isTv = LocalIsTv.current
     val history by localStore.history.collectAsState()
     val favorites by localStore.favorites.collectAsState()
-    val hPad = if (BuildConfig.IS_TV) 28.dp else 16.dp
+    val hPad = if (isTv) 28.dp else 16.dp
 
     if (history.isEmpty() && favorites.isEmpty()) {
         Box(
@@ -86,7 +87,7 @@ fun LibraryScreen(
                 Text(
                     text = "Lịch Sử Xem",
                     color = TextPrimary,
-                    fontSize = if (BuildConfig.IS_TV) 20.sp else 16.sp,
+                    fontSize = if (isTv) 20.sp else 16.sp,
                     fontWeight = FontWeight.Bold,
                     modifier = Modifier.padding(horizontal = hPad, vertical = 8.dp)
                 )
@@ -110,7 +111,7 @@ fun LibraryScreen(
                 Text(
                     text = "Phim Yêu Thích",
                     color = TextPrimary,
-                    fontSize = if (BuildConfig.IS_TV) 20.sp else 16.sp,
+                    fontSize = if (isTv) 20.sp else 16.sp,
                     fontWeight = FontWeight.Bold,
                     modifier = Modifier.padding(horizontal = hPad, vertical = 8.dp)
                 )
