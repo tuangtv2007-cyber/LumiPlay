@@ -75,7 +75,7 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         val localStore = LocalStore(applicationContext)
-        VsmovApi.updateBaseUrl(localStore.baseUrl.value)
+        localStore.applyActiveSourcesToClients()
 
         if (BuildConfig.IS_TV) {
             requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE

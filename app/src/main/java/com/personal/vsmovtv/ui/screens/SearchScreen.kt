@@ -68,8 +68,19 @@ fun SearchScreen(
                         runCatching { CobephimApi.instance.searchMovies(trimmed).result.map { it.toMovieItem() } }
                             .getOrDefault(emptyList())
                     }
-                    // Combine both sources: VSMOV first (native HLS ExoPlayer), then Cobephim
-                    results = vsmovDeferred.await() + cobephimDeferred.await()
+                    val vsmovList = vsmovDeferred.await()
+                    val cobeList = cobephimDeferred.await()
+                    val cobeKeys = cobeList.map { it.name.lowercase().replace(Regex("[^a-z0-9]"), "") }.toHashSet()
+                    val mergedVsmov = vsmovList.map { m ->
+                        val k = m.name.lowercase().replace(Regex("[^a-z0-9]"), "")
+                        if (k.isNotBlank() && k in cobeKeys) m.copy(hasMultipleSources = true) else m
+                    }
+                    val vsmovKeys = vsmovList.map { it.name.lowercase().replace(Regex("[^a-z0-9]"), "") }.toHashSet()
+                    val uniqueCobe = cobeList.filterNot { c ->
+                        val k = c.name.lowercase().replace(Regex("[^a-z0-9]"), "")
+                        k.isNotBlank() && k in vsmovKeys
+                    }
+                    results = mergedVsmov + uniqueCobe
                 }
             } catch (_: Exception) {
                 results = emptyList()
@@ -87,27 +98,28 @@ fun SearchScreen(
             .padding(top = 16.dp)
     ) {
         Text(
-            text = "Tìm Kiếm Phim (VSMOV + Cobephim)",
+            text = "Tìm Kiếm Phim",
             color = TextPrimary,
-            fontSize = 24.sp,
+            fontSize = 19.sp,
             fontWeight = FontWeight.Bold,
-            modifier = Modifier.padding(horizontal = 28.dp)
+            modifier = Modifier.padding(horizontal = 16.dp)
         )
 
-        Spacer(modifier = Modifier.height(14.dp))
+        Spacer(modifier = Modifier.height(10.dp))
 
         Row(
             verticalAlignment = Alignment.CenterVertically,
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 28.dp)
+                .padding(horizontal = 16.dp)
         ) {
             OutlinedTextField(
                 value = query,
                 onValueChange = { query = it },
-                placeholder = { Text("Nhập tên phim, diễn viên...", color = TextSecondary) },
-                leadingIcon = { Icon(Icons.Default.Search, contentDescription = null, tint = AccentGold) },
+                placeholder = { Text("Nhập tên phim...", color = TextSecondary, fontSize = 13.sp) },
+                leadingIcon = { Icon(Icons.Default.Search, contentDescription = null, tint = AccentGold, modifier = Modifier.size(18.dp)) },
                 singleLine = true,
+                textStyle = LocalTextStyle.current.copy(fontSize = 14.sp),
                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
                 keyboardActions = KeyboardActions(onSearch = { performSearch(query) }),
                 colors = OutlinedTextFieldDefaults.colors(
@@ -120,21 +132,21 @@ fun SearchScreen(
                 ),
                 modifier = Modifier.weight(1f)
             )
-            Spacer(modifier = Modifier.width(12.dp))
+            Spacer(modifier = Modifier.width(10.dp))
             Box(
                 modifier = Modifier
-                    .clip(RoundedCornerShape(8.dp))
+                    .clip(RoundedCornerShape(10.dp))
                     .background(if (btnFocused) Color.White else AccentGold)
                     .border(
-                        BorderStroke(if (btnFocused) 2.5.dp else 0.dp, AccentGold),
-                        RoundedCornerShape(8.dp)
+                        BorderStroke(if (btnFocused) 2.dp else 0.dp, AccentGold),
+                        RoundedCornerShape(10.dp)
                     )
                     .onFocusChanged { btnFocused = it.isFocused }
                     .focusable()
                     .clickable { performSearch(query) }
-                    .padding(horizontal = 22.dp, vertical = 16.dp)
+                    .padding(horizontal = 18.dp, vertical = 14.dp)
             ) {
-                Text("Tìm", color = BgDark, fontWeight = FontWeight.ExtraBold, fontSize = 15.sp)
+                Text("Tìm", color = BgDark, fontWeight = FontWeight.Bold, fontSize = 14.sp)
             }
         }
 

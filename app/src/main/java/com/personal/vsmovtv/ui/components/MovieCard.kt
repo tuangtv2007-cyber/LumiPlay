@@ -83,21 +83,30 @@ fun MoviePosterCard(
                     )
             )
 
-            if (showSourceBadge) {
+            if (showSourceBadge || movie.hasMultipleSources) {
+                val isDual = movie.hasMultipleSources
                 val isCobephim = movie.source == "cobephim"
                 Box(
                     modifier = Modifier
                         .align(Alignment.TopStart)
                         .padding(6.dp)
                         .background(
-                            if (isCobephim) AccentGold else AccentOrange,
+                            when {
+                                isDual -> AccentTeal
+                                isCobephim -> AccentGold
+                                else -> AccentOrange
+                            },
                             RoundedCornerShape(5.dp)
                         )
                         .padding(horizontal = 6.dp, vertical = 2.dp)
                 ) {
                     Text(
-                        text = if (isCobephim) "COBEPHIM" else "VSMOV",
-                        color = if (isCobephim) BgDark else Color.White,
+                        text = when {
+                            isDual -> "2 NGUỒN"
+                            isCobephim -> "COBEPHIM"
+                            else -> "VSMOV"
+                        },
+                        color = if (isDual || isCobephim) BgDark else Color.White,
                         fontSize = 9.sp,
                         fontWeight = FontWeight.ExtraBold
                     )

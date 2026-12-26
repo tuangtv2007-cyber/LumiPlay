@@ -1,6 +1,7 @@
 package com.personal.vsmovtv.ui.screens
 
 import android.annotation.SuppressLint
+import android.app.Activity
 import android.net.Uri
 import android.view.KeyEvent
 import android.view.ViewGroup
@@ -21,6 +22,7 @@ import androidx.compose.foundation.focusable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
@@ -39,15 +41,18 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MimeTypes
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
-import androidx.media3.common.TrackSelectionOverride
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.hls.HlsMediaSource
@@ -77,6 +82,7 @@ fun PlayerScreen(
     onBack: () -> Unit
 ) {
     val context = LocalContext.current
+    val activity = context as? Activity
     var serverIndex by remember { mutableIntStateOf(initialServerIndex) }
     var episodeIndex by remember { mutableIntStateOf(initialEpisodeIndex) }
     var pendingSeekMs by remember { mutableLongStateOf(initialPositionMs) }
@@ -93,10 +99,24 @@ fun PlayerScreen(
     var isPlaying by remember { mutableStateOf(true) }
     var currentPosMs by remember { mutableLongStateOf(0L) }
     var durationMs by remember { mutableLongStateOf(0L) }
+    var isDraggingSlider by remember { mutableStateOf(false) }
+    var sliderDragPosMs by remember { mutableLongStateOf(0L) }
     var subtitlesEnabled by remember { mutableStateOf(true) }
     var resizeMode by remember { mutableIntStateOf(AspectRatioFrameLayout.RESIZE_MODE_FIT) }
 
     val playPauseFocus = remember { FocusRequester() }
+
+    // Immersive Fullscreen: hide status bar & navigation bar while watching video
+    DisposableEffect(activity) {
+        val window = activity?.window
+        val controller = window?.let { WindowCompat.getInsetsController(it, it.decorView) }
+        controller?.systemBarsBehavior =
+            WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+        controller?.hide(WindowInsetsCompat.Type.systemBars())
+        onDispose {
+            controller?.show(WindowInsetsCompat.Type.systemBars())
+        }
+    }
 
     val exoPlayer = remember {
         ExoPlayer.Builder(context).build()
@@ -157,7 +177,6 @@ fun PlayerScreen(
         }
     }
 
-    // Listen to ExoPlayer events & auto-next episode
     DisposableEffect(exoPlayer, serverIndex, episodeIndex) {
         val listener = object : Player.Listener {
             override fun onIsPlayingChanged(playing: Boolean) {
@@ -182,12 +201,14 @@ fun PlayerScreen(
         onDispose { exoPlayer.removeListener(listener) }
     }
 
-    // Update progress & save watch history every 4 seconds
+    // Poll progress & save watch history every 4s
     LaunchedEffect(exoPlayer, currentEpisode, useWebView) {
         var tick = 0
         while (true) {
             if (!useWebView) {
-                currentPosMs = exoPlayer.currentPosition.coerceAtLeast(0L)
+                if (!isDraggingSlider) {
+                    currentPosMs = exoPlayer.currentPosition.coerceAtLeast(0L)
+                }
                 durationMs = exoPlayer.duration.coerceAtLeast(0L)
                 if (tick % 4 == 0 && currentEpisode != null && durationMs > 0L) {
                     localStore.saveWatchProgress(
@@ -208,20 +229,20 @@ fun PlayerScreen(
                 }
             }
             tick++
-            delay(1000L)
+            delay(500L)
         }
     }
 
-    // Auto-hide controls after 5 seconds when playing
-    LaunchedEffect(showControls, isPlaying) {
-        if (showControls && isPlaying && !useWebView) {
+    // Auto-hide controls after 5s when playing & not dragging slider
+    LaunchedEffect(showControls, isPlaying, isDraggingSlider) {
+        if (showControls && isPlaying && !isDraggingSlider && !useWebView) {
             delay(5000L)
             showControls = false
         }
     }
 
     LaunchedEffect(showControls) {
-        if (showControls && !useWebView) {
+        if (showControls && !useWebView && BuildConfig.IS_TV) {
             runCatching { playPauseFocus.requestFocus() }
         }
     }
@@ -284,6 +305,25 @@ fun PlayerScreen(
                 url = resolvedStream!!.embedUrl,
                 referer = resolvedStream!!.referer
             )
+            // Compact floating back button for WebView mode
+            Box(
+                contentAlignment = Alignment.Center,
+                modifier = Modifier
+                    .align(Alignment.TopStart)
+                    .padding(14.dp)
+                    .size(36.dp)
+                    .clip(CircleShape)
+                    .background(Color.Black.copy(alpha = 0.55f))
+                    .border(1.dp, Color.White.copy(alpha = 0.2f), CircleShape)
+                    .clickable { onBack() }
+            ) {
+                Icon(
+                    imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                    contentDescription = "Quay lại",
+                    tint = Color.White,
+                    modifier = Modifier.size(18.dp)
+                )
+            }
         } else {
             AndroidView(
                 factory = { ctx ->
@@ -308,13 +348,14 @@ fun PlayerScreen(
         if (isResolving) {
             Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    CircularProgressIndicator(color = AccentOrange)
-                    Spacer(modifier = Modifier.height(12.dp))
-                    Text("Đang tải luồng phim...", color = Color.White, fontSize = 15.sp)
+                    CircularProgressIndicator(color = AccentGold)
+                    Spacer(modifier = Modifier.height(10.dp))
+                    Text("Đang tải luồng phim...", color = Color.White, fontSize = 13.sp)
                 }
             }
         }
 
+        // Netflix / YouTube style Player Overlay
         AnimatedVisibility(
             visible = showControls && !useWebView,
             enter = fadeIn(),
@@ -326,112 +367,134 @@ fun PlayerScreen(
                     .background(
                         Brush.verticalGradient(
                             colors = listOf(
-                                Color.Black.copy(alpha = 0.78f),
-                                Color.Transparent,
-                                Color.Black.copy(alpha = 0.88f)
+                                Color.Black.copy(alpha = 0.72f),
+                                Color.Black.copy(alpha = 0.25f),
+                                Color.Black.copy(alpha = 0.85f)
                             )
                         )
                     )
             ) {
-                // Top bar
+                // Top Bar
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
                     modifier = Modifier
                         .align(Alignment.TopStart)
-                        .statusBarsPadding()
-                        .padding(horizontal = 20.dp, vertical = 16.dp)
+                        .fillMaxWidth()
+                        .padding(horizontal = 18.dp, vertical = 14.dp)
                 ) {
-                    if (!BuildConfig.IS_TV) {
-                        Box(
-                            contentAlignment = Alignment.Center,
-                            modifier = Modifier
-                                .size(40.dp)
-                                .clip(RoundedCornerShape(20.dp))
-                                .background(Color.Black.copy(alpha = 0.55f))
-                                .clickable { onBack() }
-                        ) {
-                            Icon(
-                                imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                                contentDescription = "Quay lại",
-                                tint = Color.White,
-                                modifier = Modifier.size(20.dp)
-                            )
-                        }
-                        Spacer(modifier = Modifier.width(12.dp))
+                    Box(
+                        contentAlignment = Alignment.Center,
+                        modifier = Modifier
+                            .size(36.dp)
+                            .clip(CircleShape)
+                            .background(Color.Black.copy(alpha = 0.5f))
+                            .clickable { onBack() }
+                    ) {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                            contentDescription = "Quay lại",
+                            tint = Color.White,
+                            modifier = Modifier.size(18.dp)
+                        )
                     }
-                    Column {
+                    Spacer(modifier = Modifier.width(12.dp))
+                    Column(modifier = Modifier.weight(1f)) {
                         Text(
                             text = movie.name,
                             color = Color.White,
-                            fontSize = 20.sp,
-                            fontWeight = FontWeight.Bold
+                            fontSize = 16.sp,
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
                         currentEpisode?.let { ep ->
                             Text(
                                 text = "Tập ${ep.name}  •  ${servers.getOrNull(serverIndex)?.cleanServerName().orEmpty()}",
                                 color = AccentGold,
-                                fontSize = 13.sp
+                                fontSize = 12.sp,
+                                maxLines = 1
                             )
-                        }
-                        errorMessage?.let {
-                            Spacer(modifier = Modifier.height(6.dp))
-                            Text(text = it, color = Color(0xFFFCA5A5), fontSize = 13.sp)
                         }
                     }
                 }
 
-                // Bottom controls
+                // Center Netflix/YouTube Transport Controls (-10s | Play/Pause | +10s)
+                Row(
+                    modifier = Modifier.align(Alignment.Center),
+                    horizontalArrangement = Arrangement.spacedBy(32.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    CenterTransportButton(
+                        icon = Icons.Default.Replay10,
+                        size = 48.dp,
+                        iconSize = 26.dp,
+                        onClick = { exoPlayer.seekTo((exoPlayer.currentPosition - 10_000L).coerceAtLeast(0L)) }
+                    )
+                    CenterTransportButton(
+                        icon = if (isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow,
+                        size = 64.dp,
+                        iconSize = 36.dp,
+                        isPrimary = true,
+                        modifier = Modifier.focusRequester(playPauseFocus),
+                        onClick = { if (exoPlayer.isPlaying) exoPlayer.pause() else exoPlayer.play() }
+                    )
+                    CenterTransportButton(
+                        icon = Icons.Default.Forward10,
+                        size = 48.dp,
+                        iconSize = 26.dp,
+                        onClick = { exoPlayer.seekTo(exoPlayer.currentPosition + 10_000L) }
+                    )
+                }
+
+                // Bottom Draggable Slider + Compact Action Pills
                 Column(
                     modifier = Modifier
                         .align(Alignment.BottomCenter)
                         .fillMaxWidth()
-                        .padding(horizontal = 32.dp, vertical = 24.dp)
+                        .padding(horizontal = 20.dp, vertical = 14.dp)
                 ) {
-                    val progress = if (durationMs > 0) (currentPosMs.toFloat() / durationMs).coerceIn(0f, 1f) else 0f
+                    val displayPos = if (isDraggingSlider) sliderDragPosMs else currentPosMs
+                    val maxDur = durationMs.coerceAtLeast(1L)
+
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
                         modifier = Modifier.fillMaxWidth()
                     ) {
-                        Text(formatTime(currentPosMs), color = Color.White, fontSize = 13.sp)
-                        Spacer(modifier = Modifier.width(12.dp))
-                        LinearProgressIndicator(
-                            progress = { progress },
+                        Text(formatTime(displayPos), color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Medium)
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Slider(
+                            value = (displayPos.toFloat() / maxDur.toFloat()).coerceIn(0f, 1f),
+                            onValueChange = { frac ->
+                                isDraggingSlider = true
+                                sliderDragPosMs = (frac * maxDur).toLong()
+                            },
+                            onValueChangeFinished = {
+                                exoPlayer.seekTo(sliderDragPosMs)
+                                currentPosMs = sliderDragPosMs
+                                isDraggingSlider = false
+                            },
+                            colors = SliderDefaults.colors(
+                                thumbColor = AccentGold,
+                                activeTrackColor = AccentGold,
+                                inactiveTrackColor = Color.White.copy(alpha = 0.28f)
+                            ),
                             modifier = Modifier
                                 .weight(1f)
-                                .height(5.dp)
-                                .clip(RoundedCornerShape(3.dp)),
-                            color = AccentOrange,
-                            trackColor = Color.White.copy(alpha = 0.25f)
+                                .height(28.dp)
                         )
-                        Spacer(modifier = Modifier.width(12.dp))
-                        Text(formatTime(durationMs), color = TextSecondary, fontSize = 13.sp)
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text(formatTime(durationMs), color = TextSecondary, fontSize = 12.sp)
                     }
 
-                    Spacer(modifier = Modifier.height(16.dp))
+                    Spacer(modifier = Modifier.height(6.dp))
 
                     Row(
-                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         modifier = Modifier.horizontalScroll(rememberScrollState())
                     ) {
-                        PlayerControlBtn(
-                            icon = Icons.Default.Replay10,
-                            label = "-10s",
-                            onClick = { exoPlayer.seekTo((exoPlayer.currentPosition - 10_000L).coerceAtLeast(0L)) }
-                        )
-                        PlayerControlBtn(
-                            icon = if (isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow,
-                            label = if (isPlaying) "Tạm dừng" else "Phát",
-                            modifier = Modifier.focusRequester(playPauseFocus),
-                            onClick = { if (exoPlayer.isPlaying) exoPlayer.pause() else exoPlayer.play() }
-                        )
-                        PlayerControlBtn(
-                            icon = Icons.Default.Forward10,
-                            label = "+10s",
-                            onClick = { exoPlayer.seekTo(exoPlayer.currentPosition + 10_000L) }
-                        )
                         if (episodeIndex > 0) {
-                            PlayerControlBtn(
+                            CompactPlayerPill(
                                 icon = Icons.Default.SkipPrevious,
                                 label = "Tập trước",
                                 onClick = {
@@ -441,7 +504,7 @@ fun PlayerScreen(
                             )
                         }
                         if (episodeIndex + 1 < currentEpisodes.size) {
-                            PlayerControlBtn(
+                            CompactPlayerPill(
                                 icon = Icons.Default.SkipNext,
                                 label = "Tập sau",
                                 onClick = {
@@ -450,7 +513,7 @@ fun PlayerScreen(
                                 }
                             )
                         }
-                        PlayerControlBtn(
+                        CompactPlayerPill(
                             icon = Icons.Default.Subtitles,
                             label = if (subtitlesEnabled) "Phụ đề: Bật" else "Phụ đề: Tắt",
                             onClick = {
@@ -461,7 +524,7 @@ fun PlayerScreen(
                                     .build()
                             }
                         )
-                        PlayerControlBtn(
+                        CompactPlayerPill(
                             icon = Icons.Default.AspectRatio,
                             label = when (resizeMode) {
                                 AspectRatioFrameLayout.RESIZE_MODE_FILL -> "Lấp đầy"
@@ -477,9 +540,9 @@ fun PlayerScreen(
                             }
                         )
                         if (resolvedStream?.embedUrl?.isNotBlank() == true) {
-                            PlayerControlBtn(
+                            CompactPlayerPill(
                                 icon = Icons.Default.OpenInBrowser,
-                                label = "WebView",
+                                label = "Web",
                                 onClick = {
                                     exoPlayer.pause()
                                     useWebView = true
@@ -494,7 +557,49 @@ fun PlayerScreen(
 }
 
 @Composable
-private fun PlayerControlBtn(
+private fun CenterTransportButton(
+    icon: ImageVector,
+    size: androidx.compose.ui.unit.Dp,
+    iconSize: androidx.compose.ui.unit.Dp,
+    isPrimary: Boolean = false,
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit
+) {
+    var focused by remember { mutableStateOf(false) }
+    Box(
+        contentAlignment = Alignment.Center,
+        modifier = modifier
+            .size(size)
+            .clip(CircleShape)
+            .background(
+                when {
+                    focused -> AccentGold
+                    isPrimary -> AccentGold.copy(alpha = 0.92f)
+                    else -> Color.Black.copy(alpha = 0.55f)
+                }
+            )
+            .border(
+                BorderStroke(
+                    width = if (focused) 2.5.dp else 1.dp,
+                    color = if (focused) Color.White else Color.White.copy(alpha = 0.25f)
+                ),
+                CircleShape
+            )
+            .onFocusChanged { focused = it.isFocused }
+            .focusable()
+            .clickable { onClick() }
+    ) {
+        Icon(
+            imageVector = icon,
+            contentDescription = null,
+            tint = if (isPrimary || focused) BgDark else Color.White,
+            modifier = Modifier.size(iconSize)
+        )
+    }
+}
+
+@Composable
+private fun CompactPlayerPill(
     icon: ImageVector,
     label: String,
     modifier: Modifier = Modifier,
@@ -504,20 +609,26 @@ private fun PlayerControlBtn(
     Row(
         verticalAlignment = Alignment.CenterVertically,
         modifier = modifier
-            .clip(RoundedCornerShape(8.dp))
-            .background(if (focused) AccentOrange else SurfaceElevated.copy(alpha = 0.85f))
+            .clip(RoundedCornerShape(18.dp))
+            .background(if (focused) AccentGold else SurfaceElevated.copy(alpha = 0.85f))
             .border(
-                BorderStroke(if (focused) 2.dp else 1.dp, if (focused) Color.White else Color.White.copy(alpha = 0.18f)),
-                RoundedCornerShape(8.dp)
+                BorderStroke(if (focused) 2.dp else 1.dp, if (focused) Color.White else Color.White.copy(alpha = 0.16f)),
+                RoundedCornerShape(18.dp)
             )
             .onFocusChanged { focused = it.isFocused }
             .focusable()
             .clickable { onClick() }
-            .padding(horizontal = 14.dp, vertical = 10.dp)
+            .padding(horizontal = 12.dp, vertical = 7.dp)
     ) {
-        Icon(icon, contentDescription = label, tint = Color.White, modifier = Modifier.size(20.dp))
-        Spacer(modifier = Modifier.width(6.dp))
-        Text(label, color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+        Icon(icon, contentDescription = label, tint = if (focused) BgDark else Color.White, modifier = Modifier.size(16.dp))
+        Spacer(modifier = Modifier.width(5.dp))
+        Text(
+            text = label,
+            color = if (focused) BgDark else Color.White,
+            fontSize = 12.sp,
+            fontWeight = FontWeight.SemiBold,
+            maxLines = 1
+        )
     }
 }
 
@@ -537,6 +648,10 @@ private fun EmbedWebViewPlayer(
                 settings.apply {
                     javaScriptEnabled = true
                     domStorageEnabled = true
+                    useWideViewPort = true
+                    loadWithOverviewMode = true
+                    builtInZoomControls = false
+                    displayZoomControls = false
                     mediaPlaybackRequiresUserGesture = false
                     mixedContentMode = WebSettings.MIXED_CONTENT_ALWAYS_ALLOW
                     userAgentString = VsmovApi.USER_AGENT

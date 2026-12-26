@@ -52,6 +52,9 @@ fun DetailScreen(
 ) {
     var detail by remember { mutableStateOf<MovieDetail?>(null) }
     var servers by remember { mutableStateOf<List<EpisodeServer>>(emptyList()) }
+    var activeSource by remember(slug, source) { mutableStateOf(source) }
+    var vsmovServers by remember { mutableStateOf<List<EpisodeServer>>(emptyList()) }
+    var cobephimServers by remember { mutableStateOf<List<EpisodeServer>>(emptyList()) }
     var selectedServer by remember { mutableIntStateOf(0) }
     var isLoading by remember { mutableStateOf(true) }
     var isFav by remember { mutableStateOf(localStore.isFavorite(slug)) }
@@ -60,15 +63,42 @@ fun DetailScreen(
 
     LaunchedEffect(slug, source) {
         isLoading = true
+        activeSource = source
+        vsmovServers = emptyList()
+        cobephimServers = emptyList()
         try {
             if (source == "cobephim") {
                 val (m, eps) = CobephimApi.fetchDetailAndEpisodes(slug)
                 detail = m
+                cobephimServers = eps
                 servers = eps
+                // Auto-find matching movie on VSMOV so user can switch source in 1 tap!
+                val searchKey = m?.name?.substringBefore("(")?.trim().orEmpty()
+                if (searchKey.isNotBlank()) {
+                    val found = runCatching { VsmovApi.instance.searchMovies(searchKey, 1).items.firstOrNull() }.getOrNull()
+                    if (found != null) {
+                        val vsDetail = runCatching { VsmovApi.instance.getMovieDetail(found.slug) }.getOrNull()
+                        if (vsDetail != null && vsDetail.episodes.isNotEmpty()) {
+                            vsmovServers = vsDetail.episodes
+                        }
+                    }
+                }
             } else {
                 val resp = VsmovApi.instance.getMovieDetail(slug)
                 detail = resp.movie
+                vsmovServers = resp.episodes
                 servers = resp.episodes
+                // Auto-find matching movie on Cobephim so user can switch source in 1 tap!
+                val searchKey = resp.movie?.name?.substringBefore("(")?.trim().orEmpty()
+                if (searchKey.isNotBlank()) {
+                    val found = runCatching { CobephimApi.instance.searchMovies(searchKey).result.firstOrNull() }.getOrNull()
+                    if (found != null) {
+                        val (_, cobeEps) = runCatching { CobephimApi.fetchDetailAndEpisodes(found.slug) }.getOrDefault(null to emptyList())
+                        if (cobeEps.isNotEmpty()) {
+                            cobephimServers = cobeEps
+                        }
+                    }
+                }
             }
             if (savedProgress != null && savedProgress.serverIndex in servers.indices) {
                 selectedServer = savedProgress.serverIndex
@@ -394,6 +424,44 @@ fun DetailScreen(
                                     onClick = ::triggerFavorite
                                 )
                             }
+                        }
+                    }
+                }
+            }
+
+            // Dual-source switcher (VSMOV | Cobephim) inside the same movie!
+            if (vsmovServers.isNotEmpty() || cobephimServers.isNotEmpty()) {
+                item {
+                    Spacer(modifier = Modifier.height(20.dp))
+                    Text(
+                        text = "Nguồn Phim",
+                        color = TextPrimary,
+                        fontSize = if (isCompact) 14.sp else 16.sp,
+                        fontWeight = FontWeight.Bold
+                    )
+                    Spacer(modifier = Modifier.height(8.dp))
+                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        if (vsmovServers.isNotEmpty()) {
+                            FilterChipItem(
+                                label = "VSMOV (${vsmovServers.size} sv)",
+                                selected = activeSource == "vsmov",
+                                onClick = {
+                                    activeSource = "vsmov"
+                                    servers = vsmovServers
+                                    selectedServer = 0
+                                }
+                            )
+                        }
+                        if (cobephimServers.isNotEmpty()) {
+                            FilterChipItem(
+                                label = "Cobephim (${cobephimServers.size} sv)",
+                                selected = activeSource == "cobephim",
+                                onClick = {
+                                    activeSource = "cobephim"
+                                    servers = cobephimServers
+                                    selectedServer = 0
+                                }
+                            )
                         }
                     }
                 }

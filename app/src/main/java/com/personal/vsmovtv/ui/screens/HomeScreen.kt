@@ -75,6 +75,7 @@ fun HomeScreen(
 ) {
     val history by localStore.history.collectAsState()
     val currentBaseUrl by localStore.baseUrl.collectAsState()
+    val manualRefreshToken by localStore.manualRefreshToken.collectAsState()
     var sections by remember { mutableStateOf<List<HomeSection>>(emptyList()) }
     var featuredMovies by remember { mutableStateOf<List<MovieItem>>(emptyList()) }
     var heroIndex by remember { mutableIntStateOf(0) }
@@ -96,7 +97,7 @@ fun HomeScreen(
         onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
 
-    LaunchedEffect(currentBaseUrl, refreshTrigger) {
+    LaunchedEffect(currentBaseUrl, refreshTrigger, manualRefreshToken) {
         isLoading = true
         errorMsg = null
         try {
@@ -188,18 +189,21 @@ fun HomeScreen(
         }
 
         // Cobephim-style colorful Topic Cards
+        val hPad = if (BuildConfig.IS_TV) 28.dp else 16.dp
+        val sectionTitleSize = if (BuildConfig.IS_TV) 19.sp else 15.sp
+
         item {
-            Column(modifier = Modifier.padding(top = 18.dp)) {
+            Column(modifier = Modifier.padding(top = 14.dp)) {
                 Text(
                     text = "Bạn đang quan tâm gì?",
                     color = TextPrimary,
-                    fontSize = 19.sp,
+                    fontSize = sectionTitleSize,
                     fontWeight = FontWeight.Bold,
-                    modifier = Modifier.padding(horizontal = 28.dp, vertical = 8.dp)
+                    modifier = Modifier.padding(horizontal = hPad, vertical = 6.dp)
                 )
                 LazyRow(
-                    contentPadding = PaddingValues(horizontal = 28.dp),
-                    horizontalArrangement = Arrangement.spacedBy(14.dp)
+                    contentPadding = PaddingValues(horizontal = hPad),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
                     items(HomeTopics) { topic ->
                         TopicCard(topic = topic, onClick = { onTopicClick(topic.categorySlug) })
@@ -210,17 +214,17 @@ fun HomeScreen(
 
         if (history.isNotEmpty()) {
             item {
-                Column(modifier = Modifier.padding(top = 22.dp)) {
+                Column(modifier = Modifier.padding(top = 18.dp)) {
                     Text(
                         text = "Xem Tiếp",
                         color = TextPrimary,
-                        fontSize = 19.sp,
+                        fontSize = sectionTitleSize,
                         fontWeight = FontWeight.Bold,
-                        modifier = Modifier.padding(horizontal = 28.dp, vertical = 8.dp)
+                        modifier = Modifier.padding(horizontal = hPad, vertical = 6.dp)
                     )
                     LazyRow(
-                        contentPadding = PaddingValues(horizontal = 28.dp),
-                        horizontalArrangement = Arrangement.spacedBy(16.dp)
+                        contentPadding = PaddingValues(horizontal = hPad),
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
                         items(history, key = { it.slug }) { item ->
                             ContinueWatchingCard(
@@ -234,17 +238,17 @@ fun HomeScreen(
         }
 
         items(sections, key = { it.title }) { section ->
-            Column(modifier = Modifier.padding(top = 24.dp)) {
+            Column(modifier = Modifier.padding(top = 20.dp)) {
                 Text(
                     text = section.title,
                     color = TextPrimary,
-                    fontSize = 19.sp,
+                    fontSize = sectionTitleSize,
                     fontWeight = FontWeight.Bold,
-                    modifier = Modifier.padding(horizontal = 28.dp, vertical = 8.dp)
+                    modifier = Modifier.padding(horizontal = hPad, vertical = 6.dp)
                 )
                 LazyRow(
-                    contentPadding = PaddingValues(horizontal = 28.dp),
-                    horizontalArrangement = Arrangement.spacedBy(16.dp)
+                    contentPadding = PaddingValues(horizontal = hPad),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
                     items(section.items, key = { "${section.title}_${it.source}_${it.slug}" }) { movie ->
                         MoviePosterCard(
@@ -351,7 +355,8 @@ private fun CobephimStyleHeroBanner(
             Text(
                 text = movie.name,
                 color = TextPrimary,
-                fontSize = 32.sp,
+                fontSize = if (BuildConfig.IS_TV) 30.sp else 22.sp,
+                lineHeight = if (BuildConfig.IS_TV) 36.sp else 28.sp,
                 fontWeight = FontWeight.ExtraBold,
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis

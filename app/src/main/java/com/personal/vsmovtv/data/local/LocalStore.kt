@@ -3,6 +3,9 @@ package com.personal.vsmovtv.data.local
 import android.content.Context
 import com.google.gson.Gson
 import com.google.gson.reflect.TypeToken
+import com.personal.vsmovtv.data.api.CobephimApi
+import com.personal.vsmovtv.data.api.VsmovApi
+import com.personal.vsmovtv.data.model.ApiSourceConfig
 import com.personal.vsmovtv.data.model.FavoriteItem
 import com.personal.vsmovtv.data.model.WatchHistoryItem
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -25,6 +28,104 @@ class LocalStore(context: Context) {
 
     private val _baseUrl = MutableStateFlow(loadBaseUrl())
     val baseUrl: StateFlow<String> = _baseUrl.asStateFlow()
+
+    private val _apiSources = MutableStateFlow(loadApiSources())
+    val apiSources: StateFlow<List<ApiSourceConfig>> = _apiSources.asStateFlow()
+
+    private val _manualRefreshToken = MutableStateFlow(0)
+    val manualRefreshToken: StateFlow<Int> = _manualRefreshToken.asStateFlow()
+
+    fun triggerManualRefresh() {
+        _manualRefreshToken.value += 1
+    }
+
+    fun applyActiveSourcesToClients() {
+        val sources = _apiSources.value
+        val vsmov = sources.firstOrNull { it.type == "vsmov" && it.enabled }
+            ?: sources.firstOrNull { it.type == "vsmov" }
+        val cobe = sources.firstOrNull { it.type == "cobephim" && it.enabled }
+            ?: sources.firstOrNull { it.type == "cobephim" }
+        if (vsmov != null) {
+            _baseUrl.value = vsmov.url
+            VsmovApi.updateBaseUrl(vsmov.url)
+        }
+        if (cobe != null) {
+            CobephimApi.updateWebUrl(cobe.url)
+        }
+    }
+
+    fun addApiSource(name: String, rawUrl: String, type: String = "vsmov") {
+        val cleanName = name.trim().ifBlank { "Nguồn tùy chỉnh" }
+        val normalized = normalizeBaseUrl(rawUrl)
+        val newItem = ApiSourceConfig(
+            id = "src_${System.currentTimeMillis()}",
+            name = cleanName,
+            url = normalized,
+            type = type,
+            enabled = true
+        )
+        val updated = _apiSources.value + newItem
+        saveApiSources(updated)
+    }
+
+    fun updateApiSourceUrl(id: String, rawUrl: String) {
+        val normalized = normalizeBaseUrl(rawUrl)
+        val updated = _apiSources.value.map {
+            if (it.id == id) it.copy(url = normalized) else it
+        }
+        saveApiSources(updated)
+    }
+
+    fun toggleApiSource(id: String) {
+        val updated = _apiSources.value.map {
+            if (it.id == id) it.copy(enabled = !it.enabled) else it
+        }
+        saveApiSources(updated)
+    }
+
+    fun removeApiSource(id: String) {
+        if (id == "vsmov_default" || id == "cobephim_default") return
+        val updated = _apiSources.value.filterNot { it.id == id }
+        saveApiSources(updated)
+    }
+
+    fun resetDefaultSources() {
+        saveApiSources(defaultApiSources())
+    }
+
+    private fun saveApiSources(list: List<ApiSourceConfig>) {
+        _apiSources.value = list
+        prefs.edit().putString(KEY_API_SOURCES, gson.toJson(list)).apply()
+        applyActiveSourcesToClients()
+    }
+
+    private fun loadApiSources(): List<ApiSourceConfig> {
+        val json = prefs.getString(KEY_API_SOURCES, null) ?: return defaultApiSources()
+        return try {
+            val type = object : TypeToken<List<ApiSourceConfig>>() {}.type
+            val parsed: List<ApiSourceConfig>? = gson.fromJson(json, type)
+            if (parsed.isNullOrEmpty()) defaultApiSources() else parsed
+        } catch (_: Exception) {
+            defaultApiSources()
+        }
+    }
+
+    private fun defaultApiSources(): List<ApiSourceConfig> = listOf(
+        ApiSourceConfig(
+            id = "vsmov_default",
+            name = "VSMOV (Chính)",
+            url = DEFAULT_BASE_URL,
+            type = "vsmov",
+            enabled = true
+        ),
+        ApiSourceConfig(
+            id = "cobephim_default",
+            name = "Cobephim",
+            url = DEFAULT_COBEPHIM_URL,
+            type = "cobephim",
+            enabled = true
+        )
+    )
 
     fun setBaseUrl(rawUrl: String): String {
         val normalized = normalizeBaseUrl(rawUrl)
@@ -123,10 +224,12 @@ class LocalStore(context: Context) {
 
     companion object {
         const val DEFAULT_BASE_URL = "https://vsmov.com/"
+        const val DEFAULT_COBEPHIM_URL = "https://cobephim.help/"
         private const val KEY_HISTORY = "watch_history"
         private const val KEY_FAVORITES = "favorites"
         private const val KEY_SEARCHES = "recent_searches"
         private const val KEY_BASE_URL = "api_base_url"
+        private const val KEY_API_SOURCES = "api_sources_list"
 
         fun normalizeBaseUrl(raw: String): String {
             var url = raw.trim()

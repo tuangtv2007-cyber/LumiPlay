@@ -36,7 +36,8 @@ data class MovieItem(
     val lang: String? = null,
     @SerializedName("episode_current") val episodeCurrent: String? = null,
     val source: String = "vsmov",
-    val description: String? = null
+    val description: String? = null,
+    val hasMultipleSources: Boolean = false
 ) {
     fun fullPosterUrl(): String = normalizeImageUrl(posterUrl)
     fun fullThumbUrl(): String = normalizeImageUrl(thumbUrl.ifBlank { posterUrl })
@@ -155,4 +156,12 @@ data class FavoriteItem(
     val year: Int,
     val addedAt: Long,
     val source: String = "vsmov"
+)
+
+data class ApiSourceConfig(
+    val id: String,
+    val name: String,
+    val url: String,
+    val type: String = "vsmov", // "vsmov" or "cobephim"
+    val enabled: Boolean = true
 )
