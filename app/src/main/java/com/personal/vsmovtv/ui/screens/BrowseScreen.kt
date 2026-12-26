@@ -84,18 +84,25 @@ fun BrowseScreen(
         isLoading = true
         errorMsg = null
         try {
-            val (items, pages) = fetchPage(activeMode, selectedCategorySlug, currentPage)
+            val (items, pages) = kotlinx.coroutines.withTimeout(12_000L) {
+                fetchPage(activeMode, selectedCategorySlug, currentPage)
+            }
             movies = items
             totalPages = pages.coerceAtLeast(1)
-            gridState.scrollToItem(0)
             if (items.isEmpty()) {
                 errorMsg = "Không có phim nào trong mục này."
             }
         } catch (e: Exception) {
             movies = emptyList()
-            errorMsg = "Lỗi tải phim: ${e.localizedMessage ?: "Kiểm tra kết nối mạng"}"
+            errorMsg = "Lỗi tải phim: ${e.localizedMessage ?: "Hết thời gian kết nối"}"
         } finally {
             isLoading = false
+        }
+    }
+
+    LaunchedEffect(movies) {
+        if (movies.isNotEmpty()) {
+            runCatching { gridState.scrollToItem(0) }
         }
     }
 
