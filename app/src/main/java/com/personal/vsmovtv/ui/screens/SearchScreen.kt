@@ -29,6 +29,7 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.personal.vsmovtv.data.api.CobephimApi
+import com.personal.vsmovtv.data.api.MephimApi
 import com.personal.vsmovtv.data.api.VsmovApi
 import com.personal.vsmovtv.data.local.LocalStore
 import com.personal.vsmovtv.data.model.MovieItem
@@ -73,19 +74,31 @@ fun SearchScreen(
                     runCatching { CobephimApi.instance.searchMovies(trimmed).result.map { it.toMovieItem() } }
                         .getOrDefault(emptyList())
                 }
+                val mephimDeferred = async {
+                    runCatching { MephimApi.searchMovies(trimmed) }
+                        .getOrDefault(emptyList())
+                }
                 val vsmovList = vsmovDeferred.await()
                 val cobeList = cobephimDeferred.await()
-                val cobeKeys = cobeList.map { it.name.lowercase().replace(Regex("[^a-z0-9]"), "") }.toHashSet()
+                val mephimList = mephimDeferred.await()
+
+                val allSecondaryKeys = (cobeList + mephimList)
+                    .map { it.name.lowercase().replace(Regex("[^a-z0-9]"), "") }
+                    .toHashSet()
                 val mergedVsmov = vsmovList.map { m ->
                     val k = m.name.lowercase().replace(Regex("[^a-z0-9]"), "")
-                    if (k.isNotBlank() && k in cobeKeys) m.copy(hasMultipleSources = true) else m
+                    if (k.isNotBlank() && k in allSecondaryKeys) m.copy(hasMultipleSources = true) else m
                 }
-                val vsmovKeys = vsmovList.map { it.name.lowercase().replace(Regex("[^a-z0-9]"), "") }.toHashSet()
-                val uniqueCobe = cobeList.filterNot { c ->
+                val seenKeys = vsmovList.map { it.name.lowercase().replace(Regex("[^a-z0-9]"), "") }.toMutableSet()
+                val uniqueCobe = cobeList.filter { c ->
                     val k = c.name.lowercase().replace(Regex("[^a-z0-9]"), "")
-                    k.isNotBlank() && k in vsmovKeys
+                    k.isBlank() || seenKeys.add(k)
                 }
-                results = mergedVsmov + uniqueCobe
+                val uniqueMephim = mephimList.filter { m ->
+                    val k = m.name.lowercase().replace(Regex("[^a-z0-9]"), "")
+                    k.isBlank() || seenKeys.add(k)
+                }
+                results = mergedVsmov + uniqueCobe + uniqueMephim
             }
         } catch (_: Exception) {
             results = emptyList()

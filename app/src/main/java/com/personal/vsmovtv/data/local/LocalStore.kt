@@ -4,6 +4,7 @@ import android.content.Context
 import com.google.gson.Gson
 import com.google.gson.reflect.TypeToken
 import com.personal.vsmovtv.data.api.CobephimApi
+import com.personal.vsmovtv.data.api.MephimApi
 import com.personal.vsmovtv.data.api.VsmovApi
 import com.personal.vsmovtv.data.model.ApiSourceConfig
 import com.personal.vsmovtv.data.model.FavoriteItem
@@ -45,12 +46,17 @@ class LocalStore(context: Context) {
             ?: sources.firstOrNull { it.type == "vsmov" }
         val cobe = sources.firstOrNull { it.type == "cobephim" && it.enabled }
             ?: sources.firstOrNull { it.type == "cobephim" }
+        val mephim = sources.firstOrNull { it.type == "mephim" && it.enabled }
+            ?: sources.firstOrNull { it.type == "mephim" }
         if (vsmov != null) {
             _baseUrl.value = vsmov.url
             VsmovApi.updateBaseUrl(vsmov.url)
         }
         if (cobe != null) {
             CobephimApi.updateWebUrl(cobe.url)
+        }
+        if (mephim != null) {
+            MephimApi.updateWebUrl(mephim.url)
         }
     }
 
@@ -84,7 +90,7 @@ class LocalStore(context: Context) {
     }
 
     fun removeApiSource(id: String) {
-        if (id == "vsmov_default" || id == "cobephim_default") return
+        if (id == "vsmov_default" || id == "cobephim_default" || id == "mephim_default") return
         val updated = _apiSources.value.filterNot { it.id == id }
         saveApiSources(updated)
     }
@@ -104,7 +110,13 @@ class LocalStore(context: Context) {
         return try {
             val type = object : TypeToken<List<ApiSourceConfig>>() {}.type
             val parsed: List<ApiSourceConfig>? = gson.fromJson(json, type)
-            if (parsed.isNullOrEmpty()) defaultApiSources() else parsed
+            if (parsed.isNullOrEmpty()) {
+                defaultApiSources()
+            } else if (parsed.none { it.id == "mephim_default" }) {
+                parsed + ApiSourceConfig("mephim_default", "MePhim", DEFAULT_MEPHIM_URL, "mephim", true)
+            } else {
+                parsed
+            }
         } catch (_: Exception) {
             defaultApiSources()
         }
@@ -123,6 +135,13 @@ class LocalStore(context: Context) {
             name = "Cobephim",
             url = DEFAULT_COBEPHIM_URL,
             type = "cobephim",
+            enabled = true
+        ),
+        ApiSourceConfig(
+            id = "mephim_default",
+            name = "MePhim",
+            url = DEFAULT_MEPHIM_URL,
+            type = "mephim",
             enabled = true
         )
     )
@@ -225,6 +244,7 @@ class LocalStore(context: Context) {
     companion object {
         const val DEFAULT_BASE_URL = "https://vsmov.com/"
         const val DEFAULT_COBEPHIM_URL = "https://cobephim.help/"
+        const val DEFAULT_MEPHIM_URL = "https://mephim.cc/"
         private const val KEY_HISTORY = "watch_history"
         private const val KEY_FAVORITES = "favorites"
         private const val KEY_SEARCHES = "recent_searches"

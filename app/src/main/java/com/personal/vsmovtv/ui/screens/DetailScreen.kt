@@ -34,6 +34,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
 import com.personal.vsmovtv.data.api.CobephimApi
+import com.personal.vsmovtv.data.api.MephimApi
 import com.personal.vsmovtv.data.api.VsmovApi
 import com.personal.vsmovtv.data.local.LocalStore
 import com.personal.vsmovtv.data.model.EpisodeServer
@@ -54,6 +55,7 @@ fun DetailScreen(
     var activeSource by remember(slug, source) { mutableStateOf(source) }
     var vsmovServers by remember { mutableStateOf<List<EpisodeServer>>(emptyList()) }
     var cobephimServers by remember { mutableStateOf<List<EpisodeServer>>(emptyList()) }
+    var mephimServers by remember { mutableStateOf<List<EpisodeServer>>(emptyList()) }
     var selectedServer by remember { mutableIntStateOf(0) }
     var isLoading by remember { mutableStateOf(true) }
     var isFav by remember { mutableStateOf(localStore.isFavorite(slug)) }
@@ -65,40 +67,55 @@ fun DetailScreen(
         activeSource = source
         vsmovServers = emptyList()
         cobephimServers = emptyList()
+        mephimServers = emptyList()
         try {
-            if (source == "cobephim") {
-                val (m, eps) = CobephimApi.fetchDetailAndEpisodes(slug)
-                detail = m
-                cobephimServers = eps
-                servers = eps
-                // Auto-find matching movie on VSMOV so user can switch source in 1 tap!
-                val searchKey = m?.name?.substringBefore("(")?.trim().orEmpty()
-                if (searchKey.isNotBlank()) {
+            when (source) {
+                "cobephim" -> {
+                    val (m, eps) = CobephimApi.fetchDetailAndEpisodes(slug)
+                    detail = m
+                    cobephimServers = eps
+                    servers = eps
+                }
+                "mephim" -> {
+                    val (m, eps) = MephimApi.fetchDetailAndEpisodes(slug)
+                    detail = m
+                    mephimServers = eps
+                    servers = eps
+                }
+                else -> {
+                    val resp = VsmovApi.instance.getMovieDetail(slug)
+                    detail = resp.movie
+                    vsmovServers = resp.episodes
+                    servers = resp.episodes
+                }
+            }
+
+            // Auto-find matching movie on the other 2 sources so user can switch in 1 tap!
+            val searchKey = detail?.name?.substringBefore("(")?.trim().orEmpty()
+            if (searchKey.isNotBlank()) {
+                if (vsmovServers.isEmpty()) {
                     val found = runCatching { VsmovApi.instance.searchMovies(searchKey, 1).items.firstOrNull() }.getOrNull()
                     if (found != null) {
                         val vsDetail = runCatching { VsmovApi.instance.getMovieDetail(found.slug) }.getOrNull()
-                        if (vsDetail != null && vsDetail.episodes.isNotEmpty()) {
-                            vsmovServers = vsDetail.episodes
-                        }
+                        if (vsDetail != null && vsDetail.episodes.isNotEmpty()) vsmovServers = vsDetail.episodes
                     }
                 }
-            } else {
-                val resp = VsmovApi.instance.getMovieDetail(slug)
-                detail = resp.movie
-                vsmovServers = resp.episodes
-                servers = resp.episodes
-                // Auto-find matching movie on Cobephim so user can switch source in 1 tap!
-                val searchKey = resp.movie?.name?.substringBefore("(")?.trim().orEmpty()
-                if (searchKey.isNotBlank()) {
+                if (cobephimServers.isEmpty()) {
                     val found = runCatching { CobephimApi.instance.searchMovies(searchKey).result.firstOrNull() }.getOrNull()
                     if (found != null) {
                         val (_, cobeEps) = runCatching { CobephimApi.fetchDetailAndEpisodes(found.slug) }.getOrDefault(null to emptyList())
-                        if (cobeEps.isNotEmpty()) {
-                            cobephimServers = cobeEps
-                        }
+                        if (cobeEps.isNotEmpty()) cobephimServers = cobeEps
+                    }
+                }
+                if (mephimServers.isEmpty()) {
+                    val found = runCatching { MephimApi.searchMovies(searchKey).firstOrNull() }.getOrNull()
+                    if (found != null) {
+                        val (_, meEps) = runCatching { MephimApi.fetchDetailAndEpisodes(found.slug) }.getOrDefault(null to emptyList())
+                        if (meEps.isNotEmpty()) mephimServers = meEps
                     }
                 }
             }
+
             if (savedProgress != null && savedProgress.serverIndex in servers.indices) {
                 selectedServer = savedProgress.serverIndex
             }
@@ -429,8 +446,8 @@ fun DetailScreen(
                 }
             }
 
-            // Dual-source switcher (VSMOV | Cobephim) inside the same movie!
-            if (vsmovServers.isNotEmpty() || cobephimServers.isNotEmpty()) {
+            // Multi-source switcher (VSMOV | Cobephim | MePhim) inside the same movie!
+            if (vsmovServers.isNotEmpty() || cobephimServers.isNotEmpty() || mephimServers.isNotEmpty()) {
                 item {
                     Spacer(modifier = Modifier.height(20.dp))
                     Text(
@@ -440,28 +457,45 @@ fun DetailScreen(
                         fontWeight = FontWeight.Bold
                     )
                     Spacer(modifier = Modifier.height(8.dp))
-                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         if (vsmovServers.isNotEmpty()) {
-                            FilterChipItem(
-                                label = "VSMOV (${vsmovServers.size} sv)",
-                                selected = activeSource == "vsmov",
-                                onClick = {
-                                    activeSource = "vsmov"
-                                    servers = vsmovServers
-                                    selectedServer = 0
-                                }
-                            )
+                            item {
+                                FilterChipItem(
+                                    label = "VSMOV (${vsmovServers.size})",
+                                    selected = activeSource == "vsmov",
+                                    onClick = {
+                                        activeSource = "vsmov"
+                                        servers = vsmovServers
+                                        selectedServer = 0
+                                    }
+                                )
+                            }
                         }
                         if (cobephimServers.isNotEmpty()) {
-                            FilterChipItem(
-                                label = "Cobephim (${cobephimServers.size} sv)",
-                                selected = activeSource == "cobephim",
-                                onClick = {
-                                    activeSource = "cobephim"
-                                    servers = cobephimServers
-                                    selectedServer = 0
-                                }
-                            )
+                            item {
+                                FilterChipItem(
+                                    label = "Cobephim (${cobephimServers.size})",
+                                    selected = activeSource == "cobephim",
+                                    onClick = {
+                                        activeSource = "cobephim"
+                                        servers = cobephimServers
+                                        selectedServer = 0
+                                    }
+                                )
+                            }
+                        }
+                        if (mephimServers.isNotEmpty()) {
+                            item {
+                                FilterChipItem(
+                                    label = "MePhim (${mephimServers.size})",
+                                    selected = activeSource == "mephim",
+                                    onClick = {
+                                        activeSource = "mephim"
+                                        servers = mephimServers
+                                        selectedServer = 0
+                                    }
+                                )
+                            }
                         }
                     }
                 }
