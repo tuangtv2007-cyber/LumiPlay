@@ -226,12 +226,13 @@ fun FilterChipItem(
     onClick: () -> Unit
 ) {
     var focused by remember { mutableStateOf(false) }
+    val isTv = BuildConfig.IS_TV
     Box(
         modifier = Modifier
-            .clip(RoundedCornerShape(20.dp))
+            .clip(RoundedCornerShape(16.dp))
             .background(
                 when {
-                    selected -> AccentOrange
+                    selected -> AccentGold
                     focused -> SurfaceElevated
                     else -> SurfaceDark
                 }
@@ -241,18 +242,26 @@ fun FilterChipItem(
                     width = if (focused) 2.dp else 1.dp,
                     color = if (focused) Color.White else Color.White.copy(alpha = 0.12f)
                 ),
-                RoundedCornerShape(20.dp)
+                RoundedCornerShape(16.dp)
             )
             .onFocusChanged { focused = it.isFocused }
             .focusable()
             .clickable { onClick() }
-            .padding(horizontal = 16.dp, vertical = 8.dp)
+            .padding(
+                horizontal = if (isTv) 14.dp else 10.dp,
+                vertical = if (isTv) 7.dp else 5.dp
+            )
     ) {
         Text(
             text = label,
-            color = if (selected || focused) Color.White else TextSecondary,
-            fontSize = 13.sp,
-            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium
+            color = when {
+                selected -> BgDark
+                focused -> Color.White
+                else -> TextSecondary
+            },
+            fontSize = if (isTv) 12.sp else 11.sp,
+            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+            maxLines = 1
         )
     }
 }

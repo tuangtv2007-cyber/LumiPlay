@@ -1,5 +1,6 @@
 package com.personal.vsmovtv.ui.screens
 
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -7,25 +8,27 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Delete
-import androidx.compose.material.icons.filled.Refresh
-import androidx.compose.material.icons.filled.Sync
+import androidx.compose.material.icons.filled.ExpandLess
+import androidx.compose.material.icons.filled.ExpandMore
+import androidx.compose.material.icons.filled.Folder
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.scale
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.personal.vsmovtv.BuildConfig
-import com.personal.vsmovtv.data.api.CobephimApi
 import com.personal.vsmovtv.data.api.VsmovApi
 import com.personal.vsmovtv.data.local.LocalStore
 import com.personal.vsmovtv.data.model.ApiSourceConfig
@@ -39,55 +42,64 @@ import okhttp3.Request
 fun SettingsScreen(localStore: LocalStore) {
     val scope = rememberCoroutineScope()
     val apiSources by localStore.apiSources.collectAsState()
-    var statusMap by remember { mutableStateOf<Map<String, String>>(emptyMap()) }
+    var statusMap by remember { mutableStateOf<Map<String, Boolean?>>(emptyMap()) }
+    var expandedId by remember { mutableStateOf<String?>(null) }
+    var showAddForm by remember { mutableStateOf(false) }
     var globalMsg by remember { mutableStateOf<String?>(null) }
     var isSyncing by remember { mutableStateOf(false) }
 
-    // Add custom source form
     var newName by remember { mutableStateOf("") }
     var newUrl by remember { mutableStateOf("") }
     var newType by remember { mutableStateOf("vsmov") }
+
+    suspend fun pingSource(src: ApiSourceConfig): Boolean = withContext(Dispatchers.IO) {
+        try {
+            val testUrl = if (src.type == "cobephim") {
+                src.url
+            } else {
+                "${src.url.trimEnd('/')}/api/danh-sach/phim-moi-cap-nhat?page=1"
+            }
+            val req = Request.Builder()
+                .url(testUrl)
+                .header("User-Agent", VsmovApi.USER_AGENT)
+                .build()
+            VsmovApi.okHttpClient.newCall(req).execute().use { it.isSuccessful }
+        } catch (_: Exception) {
+            false
+        }
+    }
 
     fun syncAllSources() {
         if (isSyncing) return
         scope.launch {
             isSyncing = true
-            globalMsg = "Đang đồng bộ & kiểm tra ${apiSources.size} nguồn..."
-            val results = mutableMapOf<String, String>()
+            globalMsg = "Đang đồng bộ & cập nhật tất cả nguồn..."
+            val results = mutableMapOf<String, Boolean?>()
             localStore.applyActiveSourcesToClients()
             for (src in apiSources) {
-                if (!src.enabled) {
-                    results[src.id] = "Đang tắt"
-                    continue
-                }
-                val ok = withContext(Dispatchers.IO) {
-                    try {
-                        val testUrl = if (src.type == "cobephim") {
-                            src.url
-                        } else {
-                            "${src.url.trimEnd('/')}/api/danh-sach/phim-moi-cap-nhat?page=1"
-                        }
-                        val req = Request.Builder()
-                            .url(testUrl)
-                            .header("User-Agent", VsmovApi.USER_AGENT)
-                            .build()
-                        VsmovApi.okHttpClient.newCall(req).execute().use { it.isSuccessful }
-                    } catch (_: Exception) {
-                        false
-                    }
-                }
-                results[src.id] = if (ok) "Hoạt động tốt" else "Không kết nối được"
+                results[src.id] = if (src.enabled) pingSource(src) else null
             }
             statusMap = results
             localStore.triggerManualRefresh()
-            globalMsg = "Đã đồng bộ xong! Dữ liệu phim mới đã được làm mới."
+            globalMsg = "Đã đồng bộ & cập nhật phim mới từ tất cả nguồn!"
             isSyncing = false
+        }
+    }
+
+    fun syncSingleSource(src: ApiSourceConfig) {
+        scope.launch {
+            globalMsg = "Đang kiểm tra & cập nhật ${src.name}..."
+            localStore.applyActiveSourcesToClients()
+            val ok = pingSource(src)
+            statusMap = statusMap + (src.id to ok)
+            localStore.triggerManualRefresh()
+            globalMsg = if (ok) "${src.name}: Cập nhật thành công!" else "${src.name}: Không kết nối được."
         }
     }
 
     BoxWithConstraints(modifier = Modifier.fillMaxSize().background(BgDark)) {
         val isCompact = maxWidth < 600.dp
-        val cardWidthFraction = if (isCompact) 1f else 0.78f
+        val cardWidthFraction = if (isCompact) 1f else 0.72f
         val hPad = if (isCompact) 16.dp else 28.dp
 
         Column(
@@ -95,112 +107,278 @@ fun SettingsScreen(localStore: LocalStore) {
                 .fillMaxSize()
                 .statusBarsPadding()
                 .verticalScroll(rememberScrollState())
-                .padding(horizontal = hPad, vertical = 16.dp),
-            verticalArrangement = Arrangement.spacedBy(14.dp)
+                .padding(horizontal = hPad, vertical = 14.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             Text(
-                text = "Cài Đặt & Nguồn Phim",
+                text = "Cài Đặt",
                 color = TextPrimary,
-                fontSize = if (isCompact) 19.sp else 24.sp,
+                fontSize = if (isCompact) 18.sp else 22.sp,
                 fontWeight = FontWeight.Bold
             )
 
-            // Quick Sync & Manual Refresh Bar
+            // Top Sync All + Add API buttons
             Row(
                 modifier = Modifier.fillMaxWidth(cardWidthFraction),
-                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                SettingsActionButton(
-                    label = if (isSyncing) "Đang đồng bộ..." else "Đồng bộ tên miền",
+                CompactSettingsBtn(
+                    label = if (isSyncing) "Đang đồng bộ..." else "Đồng bộ tất cả",
                     isPrimary = true,
-                    modifier = Modifier.weight(1f),
+                    modifier = Modifier.weight(1.3f),
                     onClick = ::syncAllSources
                 )
-                SettingsActionButton(
-                    label = "Cập nhật phim ngay",
+                CompactSettingsBtn(
+                    label = if (showAddForm) "Đóng" else "+ Thêm API",
                     isPrimary = false,
                     modifier = Modifier.weight(1f),
-                    onClick = {
-                        localStore.applyActiveSourcesToClients()
-                        localStore.triggerManualRefresh()
-                        globalMsg = "Đã yêu cầu cập nhật danh sách phim mới nhất!"
-                    }
+                    onClick = { showAddForm = !showAddForm }
                 )
             }
 
             globalMsg?.let { msg ->
                 Text(
                     text = msg,
-                    color = Color(0xFF86EFAC),
-                    fontSize = 12.sp
+                    color = if (msg.contains("Không")) Color(0xFFFCA5A5) else Color(0xFF86EFAC),
+                    fontSize = 11.sp
                 )
             }
 
-            // Saved API Sources List
+            // Collapsible Add Custom API Form
+            AnimatedVisibility(visible = showAddForm) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth(cardWidthFraction)
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(SurfaceDark)
+                        .border(1.dp, AccentGold.copy(alpha = 0.35f), RoundedCornerShape(10.dp))
+                        .padding(12.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Text("Thêm nguồn API mới", color = AccentGold, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                    OutlinedTextField(
+                        value = newName,
+                        onValueChange = { newName = it },
+                        singleLine = true,
+                        placeholder = { Text("Tên nguồn (vd: Ophim, KKPhim)", color = TextSecondary, fontSize = 12.sp) },
+                        textStyle = LocalTextStyle.current.copy(fontSize = 12.sp),
+                        colors = OutlinedTextFieldDefaults.colors(
+                            focusedBorderColor = AccentGold,
+                            unfocusedBorderColor = Color.White.copy(alpha = 0.16f),
+                            focusedTextColor = TextPrimary,
+                            unfocusedTextColor = TextPrimary,
+                            focusedContainerColor = SurfaceElevated,
+                            unfocusedContainerColor = SurfaceElevated
+                        ),
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    OutlinedTextField(
+                        value = newUrl,
+                        onValueChange = { newUrl = it },
+                        singleLine = true,
+                        placeholder = { Text("https://ten-mien.com/", color = TextSecondary, fontSize = 12.sp) },
+                        textStyle = LocalTextStyle.current.copy(fontSize = 12.sp),
+                        colors = OutlinedTextFieldDefaults.colors(
+                            focusedBorderColor = AccentGold,
+                            unfocusedBorderColor = Color.White.copy(alpha = 0.16f),
+                            focusedTextColor = TextPrimary,
+                            unfocusedTextColor = TextPrimary,
+                            focusedContainerColor = SurfaceElevated,
+                            unfocusedContainerColor = SurfaceElevated
+                        ),
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        FilterChipItem(
+                            label = "VSMOV/Ophim",
+                            selected = newType == "vsmov",
+                            onClick = { newType = "vsmov" }
+                        )
+                        FilterChipItem(
+                            label = "Cobephim",
+                            selected = newType == "cobephim",
+                            onClick = { newType = "cobephim" }
+                        )
+                    }
+                    CompactSettingsBtn(
+                        label = "Lưu nguồn mới",
+                        isPrimary = true,
+                        modifier = Modifier.fillMaxWidth(),
+                        onClick = {
+                            if (newUrl.isNotBlank()) {
+                                localStore.addApiSource(newName, newUrl, newType)
+                                newName = ""
+                                newUrl = ""
+                                showAddForm = false
+                                globalMsg = "Đã thêm nguồn mới vào danh sách!"
+                            }
+                        }
+                    )
+                }
+            }
+
+            // Compact Folder-Style List of API Sources (tap row to expand & update)
             Text(
-                text = "Danh Sách Nguồn API (${apiSources.size})",
-                color = AccentGold,
-                fontSize = 14.sp,
-                fontWeight = FontWeight.Bold
+                text = "Danh sách nguồn (${apiSources.size}) — bấm để chỉnh sửa",
+                color = TextSecondary,
+                fontSize = 11.sp,
+                fontWeight = FontWeight.Medium
             )
 
-            apiSources.forEach { src ->
-                ApiSourceCard(
-                    source = src,
-                    statusText = statusMap[src.id],
-                    widthFraction = cardWidthFraction,
-                    onSaveUrl = { updatedUrl ->
-                        localStore.updateApiSourceUrl(src.id, updatedUrl)
-                        globalMsg = "Đã lưu tên miền cho ${src.name}"
-                    },
-                    onToggle = { localStore.toggleApiSource(src.id) },
-                    onDelete = if (src.id != "vsmov_default" && src.id != "cobephim_default") {
-                        { localStore.removeApiSource(src.id) }
-                    } else null
-                )
-            }
-
-            // Add Custom API Source Card
             Column(
                 modifier = Modifier
                     .fillMaxWidth(cardWidthFraction)
-                    .clip(RoundedCornerShape(12.dp))
+                    .clip(RoundedCornerShape(10.dp))
                     .background(SurfaceDark)
-                    .border(1.dp, Color.White.copy(alpha = 0.08f), RoundedCornerShape(12.dp))
-                    .padding(16.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp)
+                    .border(1.dp, Color.White.copy(alpha = 0.08f), RoundedCornerShape(10.dp))
             ) {
+                apiSources.forEachIndexed { idx, src ->
+                    val isExpanded = expandedId == src.id
+                    ApiSourceListRow(
+                        source = src,
+                        isExpanded = isExpanded,
+                        statusOk = statusMap[src.id],
+                        onToggleExpand = { expandedId = if (isExpanded) null else src.id },
+                        onToggleEnabled = { localStore.toggleApiSource(src.id) },
+                        onSaveUrl = { updatedUrl ->
+                            localStore.updateApiSourceUrl(src.id, updatedUrl)
+                            globalMsg = "Đã lưu tên miền cho ${src.name}"
+                        },
+                        onUpdateThis = { syncSingleSource(src) },
+                        onDelete = if (src.id != "vsmov_default" && src.id != "cobephim_default") {
+                            {
+                                localStore.removeApiSource(src.id)
+                                if (expandedId == src.id) expandedId = null
+                            }
+                        } else null
+                    )
+                    if (idx < apiSources.lastIndex) {
+                        HorizontalDivider(color = Color.White.copy(alpha = 0.06f), thickness = 1.dp)
+                    }
+                }
+            }
+
+            // Bottom Compact Actions (no clipped text!)
+            Row(
+                modifier = Modifier.fillMaxWidth(cardWidthFraction),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                CompactSettingsBtn(
+                    label = "Mặc định",
+                    isPrimary = false,
+                    modifier = Modifier.weight(1f),
+                    onClick = {
+                        localStore.resetDefaultSources()
+                        globalMsg = "Đã khôi phục nguồn mặc định."
+                    }
+                )
+                CompactSettingsBtn(
+                    label = "Xóa lịch sử",
+                    isPrimary = false,
+                    modifier = Modifier.weight(1f),
+                    onClick = {
+                        localStore.clearHistory()
+                        globalMsg = "Đã xóa lịch sử xem."
+                    }
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun ApiSourceListRow(
+    source: ApiSourceConfig,
+    isExpanded: Boolean,
+    statusOk: Boolean?,
+    onToggleExpand: () -> Unit,
+    onToggleEnabled: () -> Unit,
+    onSaveUrl: (String) -> Unit,
+    onUpdateThis: () -> Unit,
+    onDelete: (() -> Unit)?
+) {
+    var urlDraft by remember(source.url) { mutableStateOf(source.url) }
+    var rowFocused by remember { mutableStateOf(false) }
+
+    Column(modifier = Modifier.fillMaxWidth()) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier
+                .fillMaxWidth()
+                .background(if (rowFocused) SurfaceElevated else Color.Transparent)
+                .onFocusChanged { rowFocused = it.isFocused }
+                .focusable()
+                .clickable { onToggleExpand() }
+                .padding(horizontal = 12.dp, vertical = 9.dp)
+        ) {
+            Icon(
+                imageVector = Icons.Default.Folder,
+                contentDescription = null,
+                tint = if (source.enabled) AccentGold else TextSecondary,
+                modifier = Modifier.size(18.dp)
+            )
+            Spacer(modifier = Modifier.width(10.dp))
+            Column(modifier = Modifier.weight(1f)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        text = source.name,
+                        color = if (source.enabled) TextPrimary else TextSecondary,
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    if (statusOk != null) {
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Box(
+                            modifier = Modifier
+                                .size(7.dp)
+                                .clip(CircleShape)
+                                .background(if (statusOk) Color(0xFF4ADE80) else Color(0xFFF87171))
+                        )
+                    }
+                }
                 Text(
-                    text = "Thêm Nguồn API Mới",
-                    color = TextPrimary,
-                    fontSize = 14.sp,
-                    fontWeight = FontWeight.Bold
+                    text = source.url,
+                    color = TextSecondary,
+                    fontSize = 10.sp,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
                 )
+            }
+            Switch(
+                checked = source.enabled,
+                onCheckedChange = { onToggleEnabled() },
+                modifier = Modifier.scale(0.75f),
+                colors = SwitchDefaults.colors(
+                    checkedThumbColor = BgDark,
+                    checkedTrackColor = AccentGold
+                )
+            )
+            Icon(
+                imageVector = if (isExpanded) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
+                contentDescription = null,
+                tint = TextSecondary,
+                modifier = Modifier.size(18.dp)
+            )
+        }
+
+        AnimatedVisibility(visible = isExpanded) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(BgDark.copy(alpha = 0.55f))
+                    .padding(horizontal = 12.dp, vertical = 10.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
                 OutlinedTextField(
-                    value = newName,
-                    onValueChange = { newName = it },
+                    value = urlDraft,
+                    onValueChange = { urlDraft = it },
                     singleLine = true,
-                    placeholder = { Text("Tên nguồn (vd: Ophim, KKPhim...)", color = TextSecondary, fontSize = 12.sp) },
-                    textStyle = LocalTextStyle.current.copy(fontSize = 13.sp),
+                    textStyle = LocalTextStyle.current.copy(fontSize = 12.sp),
                     colors = OutlinedTextFieldDefaults.colors(
                         focusedBorderColor = AccentGold,
-                        unfocusedBorderColor = Color.White.copy(alpha = 0.18f),
-                        focusedTextColor = TextPrimary,
-                        unfocusedTextColor = TextPrimary,
-                        focusedContainerColor = SurfaceElevated,
-                        unfocusedContainerColor = SurfaceElevated
-                    ),
-                    modifier = Modifier.fillMaxWidth()
-                )
-                OutlinedTextField(
-                    value = newUrl,
-                    onValueChange = { newUrl = it },
-                    singleLine = true,
-                    placeholder = { Text("https://ten-mien-moi.com/", color = TextSecondary, fontSize = 12.sp) },
-                    textStyle = LocalTextStyle.current.copy(fontSize = 13.sp),
-                    colors = OutlinedTextFieldDefaults.colors(
-                        focusedBorderColor = AccentGold,
-                        unfocusedBorderColor = Color.White.copy(alpha = 0.18f),
+                        unfocusedBorderColor = Color.White.copy(alpha = 0.16f),
                         focusedTextColor = TextPrimary,
                         unfocusedTextColor = TextPrimary,
                         focusedContainerColor = SurfaceElevated,
@@ -209,67 +387,28 @@ fun SettingsScreen(localStore: LocalStore) {
                     modifier = Modifier.fillMaxWidth()
                 )
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    FilterChipItem(
-                        label = "Chuẩn VSMOV/Ophim",
-                        selected = newType == "vsmov",
-                        onClick = { newType = "vsmov" }
+                    CompactSettingsBtn(
+                        label = "Lưu",
+                        isPrimary = true,
+                        modifier = Modifier.weight(1f),
+                        onClick = { onSaveUrl(urlDraft) }
                     )
-                    FilterChipItem(
-                        label = "Chuẩn Cobephim",
-                        selected = newType == "cobephim",
-                        onClick = { newType = "cobephim" }
-                    )
-                }
-                SettingsActionButton(
-                    label = "+ Thêm vào danh sách",
-                    isPrimary = true,
-                    modifier = Modifier.fillMaxWidth(),
-                    onClick = {
-                        if (newUrl.isNotBlank()) {
-                            localStore.addApiSource(newName, newUrl, newType)
-                            newName = ""
-                            newUrl = ""
-                            globalMsg = "Đã thêm nguồn mới vào danh sách!"
+                    CompactSettingsBtn(
+                        label = "Cập nhật",
+                        isPrimary = false,
+                        modifier = Modifier.weight(1f),
+                        onClick = {
+                            onSaveUrl(urlDraft)
+                            onUpdateThis()
                         }
+                    )
+                    if (onDelete != null) {
+                        CompactSettingsBtn(
+                            label = "Xóa",
+                            isPrimary = false,
+                            onClick = onDelete
+                        )
                     }
-                )
-            }
-
-            // Personal Data Card
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth(cardWidthFraction)
-                    .clip(RoundedCornerShape(12.dp))
-                    .background(SurfaceDark)
-                    .border(1.dp, Color.White.copy(alpha = 0.08f), RoundedCornerShape(12.dp))
-                    .padding(16.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                Text(
-                    text = "Dữ liệu cá nhân",
-                    color = TextPrimary,
-                    fontSize = 14.sp,
-                    fontWeight = FontWeight.Bold
-                )
-                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    SettingsActionButton(
-                        label = "Khôi phục mặc định",
-                        isPrimary = false,
-                        modifier = Modifier.weight(1f),
-                        onClick = {
-                            localStore.resetDefaultSources()
-                            globalMsg = "Đã khôi phục VSMOV & Cobephim mặc định."
-                        }
-                    )
-                    SettingsActionButton(
-                        label = "Xóa lịch sử xem",
-                        isPrimary = false,
-                        modifier = Modifier.weight(1f),
-                        onClick = {
-                            localStore.clearHistory()
-                            globalMsg = "Đã xóa toàn bộ lịch sử xem."
-                        }
-                    )
                 }
             }
         }
@@ -277,89 +416,7 @@ fun SettingsScreen(localStore: LocalStore) {
 }
 
 @Composable
-private fun ApiSourceCard(
-    source: ApiSourceConfig,
-    statusText: String?,
-    widthFraction: Float,
-    onSaveUrl: (String) -> Unit,
-    onToggle: () -> Unit,
-    onDelete: (() -> Unit)?
-) {
-    var urlDraft by remember(source.url) { mutableStateOf(source.url) }
-
-    Column(
-        modifier = Modifier
-            .fillMaxWidth(widthFraction)
-            .clip(RoundedCornerShape(12.dp))
-            .background(SurfaceDark)
-            .border(1.dp, Color.White.copy(alpha = 0.08f), RoundedCornerShape(12.dp))
-            .padding(14.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp)
-    ) {
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            modifier = Modifier.fillMaxWidth()
-        ) {
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = source.name,
-                    color = TextPrimary,
-                    fontSize = 14.sp,
-                    fontWeight = FontWeight.Bold
-                )
-                statusText?.let { st ->
-                    Text(
-                        text = st,
-                        color = if (st.contains("tốt")) Color(0xFF86EFAC) else TextSecondary,
-                        fontSize = 11.sp
-                    )
-                }
-            }
-            Switch(
-                checked = source.enabled,
-                onCheckedChange = { onToggle() },
-                colors = SwitchDefaults.colors(
-                    checkedThumbColor = BgDark,
-                    checkedTrackColor = AccentGold
-                )
-            )
-            if (onDelete != null) {
-                IconButton(onClick = onDelete) {
-                    Icon(Icons.Default.Delete, contentDescription = "Xóa", tint = Color(0xFFFCA5A5), modifier = Modifier.size(18.dp))
-                }
-            }
-        }
-
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            OutlinedTextField(
-                value = urlDraft,
-                onValueChange = { urlDraft = it },
-                singleLine = true,
-                textStyle = LocalTextStyle.current.copy(fontSize = 12.sp),
-                colors = OutlinedTextFieldDefaults.colors(
-                    focusedBorderColor = AccentGold,
-                    unfocusedBorderColor = Color.White.copy(alpha = 0.16f),
-                    focusedTextColor = TextPrimary,
-                    unfocusedTextColor = TextPrimary,
-                    focusedContainerColor = SurfaceElevated,
-                    unfocusedContainerColor = SurfaceElevated
-                ),
-                modifier = Modifier.weight(1f)
-            )
-            SettingsActionButton(
-                label = "Lưu",
-                isPrimary = true,
-                onClick = { onSaveUrl(urlDraft) }
-            )
-        }
-    }
-}
-
-@Composable
-private fun SettingsActionButton(
+private fun CompactSettingsBtn(
     label: String,
     isPrimary: Boolean,
     modifier: Modifier = Modifier,
@@ -375,27 +432,28 @@ private fun SettingsActionButton(
                     focused && isPrimary -> Color.White
                     isPrimary -> AccentGold
                     focused -> SurfaceElevated
-                    else -> SurfaceElevated.copy(alpha = 0.7f)
+                    else -> SurfaceElevated.copy(alpha = 0.85f)
                 }
             )
             .border(
                 BorderStroke(
                     width = if (focused) 2.dp else 1.dp,
-                    color = if (focused) Color.White else Color.White.copy(alpha = 0.15f)
+                    color = if (focused) Color.White else Color.White.copy(alpha = 0.14f)
                 ),
                 RoundedCornerShape(8.dp)
             )
             .onFocusChanged { focused = it.isFocused }
             .focusable()
             .clickable { onClick() }
-            .padding(horizontal = 12.dp, vertical = 10.dp)
+            .padding(horizontal = 10.dp, vertical = 8.dp)
     ) {
         Text(
             text = label,
             color = if (isPrimary) BgDark else Color.White,
-            fontSize = 12.sp,
+            fontSize = 11.sp,
             fontWeight = if (isPrimary || focused) FontWeight.Bold else FontWeight.Medium,
-            maxLines = 1
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
         )
     }
 }

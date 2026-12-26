@@ -12,8 +12,8 @@ android {
         applicationId = "com.personal.vsmovtv"
         minSdk = 21
         targetSdk = 34
-        versionCode = 5
-        versionName = "3.0.0"
+        versionCode = 6
+        versionName = "3.1.0"
     }
 
     flavorDimensions += "device"

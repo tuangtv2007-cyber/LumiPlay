@@ -551,15 +551,15 @@ private fun DetailPrimaryButton(
             .onFocusChanged { focused = it.isFocused }
             .focusable()
             .clickable { onClick() }
-            .padding(horizontal = 20.dp, vertical = 13.dp)
+            .padding(horizontal = 14.dp, vertical = 10.dp)
     ) {
-        Icon(Icons.Default.PlayArrow, contentDescription = null, tint = BgDark, modifier = Modifier.size(20.dp))
-        Spacer(modifier = Modifier.width(6.dp))
+        Icon(Icons.Default.PlayArrow, contentDescription = null, tint = BgDark, modifier = Modifier.size(18.dp))
+        Spacer(modifier = Modifier.width(5.dp))
         Text(
             text = label,
             color = BgDark,
             fontWeight = FontWeight.ExtraBold,
-            fontSize = 14.sp,
+            fontSize = 13.sp,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis
         )
@@ -586,20 +586,20 @@ private fun DetailFavoriteButton(
             .onFocusChanged { focused = it.isFocused }
             .focusable()
             .clickable { onClick() }
-            .padding(horizontal = 16.dp, vertical = 13.dp)
+            .padding(horizontal = 12.dp, vertical = 10.dp)
     ) {
         Icon(
             imageVector = if (isFav) Icons.Default.Favorite else Icons.Default.FavoriteBorder,
             contentDescription = null,
             tint = if (isFav) AccentGold else Color.White,
-            modifier = Modifier.size(18.dp)
+            modifier = Modifier.size(16.dp)
         )
-        Spacer(modifier = Modifier.width(6.dp))
+        Spacer(modifier = Modifier.width(5.dp))
         Text(
             text = if (isFav) "Đã Thích" else "Yêu Thích",
             color = Color.White,
             fontWeight = FontWeight.SemiBold,
-            fontSize = 14.sp,
+            fontSize = 13.sp,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis
         )

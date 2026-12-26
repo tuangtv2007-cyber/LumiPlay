@@ -278,7 +278,7 @@ private fun CobephimStyleHeroBanner(
     Box(
         modifier = Modifier
             .fillMaxWidth()
-            .height(400.dp)
+            .height(if (BuildConfig.IS_TV) 390.dp else 305.dp)
     ) {
         AsyncImage(
             model = movie.fullThumbUrl(),
@@ -388,43 +388,72 @@ private fun CobephimStyleHeroBanner(
 
             Spacer(modifier = Modifier.height(18.dp))
 
-            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                val isTv = BuildConfig.IS_TV
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
                     modifier = Modifier
-                        .clip(RoundedCornerShape(24.dp))
+                        .clip(RoundedCornerShape(20.dp))
                         .background(if (watchFocused) Color.White else AccentGold)
                         .border(
-                            BorderStroke(if (watchFocused) 2.5.dp else 0.dp, AccentGold),
-                            RoundedCornerShape(24.dp)
+                            BorderStroke(if (watchFocused) 2.dp else 0.dp, AccentGold),
+                            RoundedCornerShape(20.dp)
                         )
                         .onFocusChanged { watchFocused = it.isFocused }
                         .focusable()
                         .clickable { onWatchClick(movie) }
-                        .padding(horizontal = 24.dp, vertical = 12.dp)
+                        .padding(
+                            horizontal = if (isTv) 20.dp else 14.dp,
+                            vertical = if (isTv) 10.dp else 7.dp
+                        )
                 ) {
-                    Icon(Icons.Default.PlayArrow, contentDescription = null, tint = BgDark)
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Text("Xem Ngay", color = BgDark, fontWeight = FontWeight.ExtraBold, fontSize = 15.sp)
+                    Icon(
+                        Icons.Default.PlayArrow,
+                        contentDescription = null,
+                        tint = BgDark,
+                        modifier = Modifier.size(if (isTv) 20.dp else 16.dp)
+                    )
+                    Spacer(modifier = Modifier.width(4.dp))
+                    Text(
+                        "Xem Ngay",
+                        color = BgDark,
+                        fontWeight = FontWeight.ExtraBold,
+                        fontSize = if (isTv) 14.sp else 12.sp,
+                        maxLines = 1
+                    )
                 }
 
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
                     modifier = Modifier
-                        .clip(RoundedCornerShape(24.dp))
+                        .clip(RoundedCornerShape(20.dp))
                         .background(Color.White.copy(alpha = if (refreshFocused) 0.25f else 0.14f))
                         .border(
                             BorderStroke(if (refreshFocused) 2.dp else 1.dp, if (refreshFocused) AccentGold else Color.White.copy(alpha = 0.25f)),
-                            RoundedCornerShape(24.dp)
+                            RoundedCornerShape(20.dp)
                         )
                         .onFocusChanged { refreshFocused = it.isFocused }
                         .focusable()
                         .clickable { onRefresh() }
-                        .padding(horizontal = 18.dp, vertical = 12.dp)
+                        .padding(
+                            horizontal = if (isTv) 16.dp else 12.dp,
+                            vertical = if (isTv) 10.dp else 7.dp
+                        )
                 ) {
-                    Icon(Icons.Default.Refresh, contentDescription = null, tint = Color.White, modifier = Modifier.size(18.dp))
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Text("Làm Mới", color = Color.White, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
+                    Icon(
+                        Icons.Default.Refresh,
+                        contentDescription = null,
+                        tint = Color.White,
+                        modifier = Modifier.size(if (isTv) 18.dp else 15.dp)
+                    )
+                    Spacer(modifier = Modifier.width(4.dp))
+                    Text(
+                        "Làm Mới",
+                        color = Color.White,
+                        fontWeight = FontWeight.SemiBold,
+                        fontSize = if (isTv) 13.sp else 12.sp,
+                        maxLines = 1
+                    )
                 }
             }
         }
@@ -480,34 +509,37 @@ private fun TopicCard(
     onClick: () -> Unit
 ) {
     var focused by remember { mutableStateOf(false) }
+    val isTv = BuildConfig.IS_TV
     Box(
         modifier = Modifier
-            .width(172.dp)
-            .height(86.dp)
-            .clip(RoundedCornerShape(12.dp))
+            .width(if (isTv) 164.dp else 122.dp)
+            .height(if (isTv) 78.dp else 56.dp)
+            .clip(RoundedCornerShape(10.dp))
             .background(
                 Brush.linearGradient(colors = listOf(topic.startColor, topic.endColor))
             )
             .border(
-                BorderStroke(if (focused) 3.dp else 0.dp, Color.White),
-                RoundedCornerShape(12.dp)
+                BorderStroke(if (focused) 2.5.dp else 0.dp, Color.White),
+                RoundedCornerShape(10.dp)
             )
             .onFocusChanged { focused = it.isFocused }
             .focusable()
             .clickable { onClick() }
-            .padding(14.dp)
+            .padding(horizontal = 10.dp, vertical = 8.dp)
     ) {
         Column(modifier = Modifier.align(Alignment.BottomStart)) {
             Text(
                 text = topic.title,
                 color = Color.White,
-                fontSize = 15.sp,
-                fontWeight = FontWeight.ExtraBold
+                fontSize = if (isTv) 14.sp else 12.sp,
+                fontWeight = FontWeight.ExtraBold,
+                maxLines = 1
             )
             Text(
                 text = topic.subtitle,
                 color = Color.White.copy(alpha = 0.85f),
-                fontSize = 11.sp
+                fontSize = if (isTv) 11.sp else 9.sp,
+                maxLines = 1
             )
         }
     }

@@ -24,6 +24,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
+import com.personal.vsmovtv.BuildConfig
 import com.personal.vsmovtv.data.model.MovieItem
 import com.personal.vsmovtv.data.model.WatchHistoryItem
 import com.personal.vsmovtv.ui.theme.*
@@ -45,7 +46,10 @@ fun MoviePosterCard(
 
     Column(
         modifier = modifier
-            .then(if (fillWidth) Modifier.fillMaxWidth() else Modifier.width(148.dp))
+            .then(
+                if (fillWidth) Modifier.fillMaxWidth()
+                else Modifier.width(if (BuildConfig.IS_TV) 148.dp else 110.dp)
+            )
             .scale(scale)
             .onFocusChanged { isFocused = it.isFocused }
             .focusable()
@@ -152,12 +156,12 @@ fun MoviePosterCard(
             }
         }
 
-        Spacer(modifier = Modifier.height(7.dp))
+        Spacer(modifier = Modifier.height(5.dp))
 
         Text(
             text = movie.name,
             color = if (isFocused) AccentGold else TextPrimary,
-            fontSize = 13.sp,
+            fontSize = if (BuildConfig.IS_TV) 13.sp else 11.sp,
             fontWeight = if (isFocused) FontWeight.Bold else FontWeight.Medium,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis
@@ -167,7 +171,7 @@ fun MoviePosterCard(
             Text(
                 text = movie.originName,
                 color = TextSecondary,
-                fontSize = 11.sp,
+                fontSize = if (BuildConfig.IS_TV) 11.sp else 10.sp,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
@@ -193,7 +197,7 @@ fun ContinueWatchingCard(
 
     Column(
         modifier = modifier
-            .width(248.dp)
+            .width(if (BuildConfig.IS_TV) 240.dp else 184.dp)
             .scale(scale)
             .onFocusChanged { isFocused = it.isFocused }
             .focusable()
@@ -202,8 +206,8 @@ fun ContinueWatchingCard(
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(140.dp)
-                .clip(RoundedCornerShape(12.dp))
+                .height(if (BuildConfig.IS_TV) 136.dp else 104.dp)
+                .clip(RoundedCornerShape(10.dp))
                 .background(SurfaceDark)
                 .border(
                     BorderStroke(
