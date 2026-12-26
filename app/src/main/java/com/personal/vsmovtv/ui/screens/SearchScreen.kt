@@ -10,8 +10,10 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
@@ -24,6 +26,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
@@ -39,6 +43,26 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import java.text.Normalizer
+
+private fun normalizeVi(input: String): String {
+    val decomposed = Normalizer.normalize(input.lowercase().trim(), Normalizer.Form.NFD)
+    return decomposed
+        .replace(Regex("\\p{InCombiningDiacriticalMarks}+"), "")
+        .replace('đ', 'd')
+}
+
+private fun titleMatchRank(movie: MovieItem, normQuery: String): Int {
+    val name = normalizeVi(movie.name)
+    val origin = normalizeVi(movie.originName)
+    return when {
+        name.startsWith(normQuery) || origin.startsWith(normQuery) -> 0
+        name.split(" ", ":", "-").any { it.startsWith(normQuery) } ||
+            origin.split(" ", ":", "-").any { it.startsWith(normQuery) } -> 1
+        name.contains(normQuery) || origin.contains(normQuery) -> 2
+        else -> 3
+    }
+}
 
 @Composable
 fun SearchScreen(
@@ -46,6 +70,7 @@ fun SearchScreen(
     onMovieClick: (slug: String, source: String) -> Unit
 ) {
     val scope = rememberCoroutineScope()
+    val gridState = rememberLazyGridState()
     val recentSearches by localStore.recentSearches.collectAsState()
     var query by remember { mutableStateOf("") }
     var results by remember { mutableStateOf<List<MovieItem>>(emptyList()) }
@@ -59,6 +84,7 @@ fun SearchScreen(
         if (trimmed.isBlank()) {
             results = emptyList()
             hasSearched = false
+            gridState.scrollToItem(0)
             return
         }
         if (saveHistory) localStore.addSearchKeyword(trimmed)
@@ -98,7 +124,14 @@ fun SearchScreen(
                     val k = m.name.lowercase().replace(Regex("[^a-z0-9]"), "")
                     k.isBlank() || seenKeys.add(k)
                 }
-                results = mergedVsmov + uniqueCobe + uniqueMephim
+
+                // Rank strictly by title match (starts-with > word-starts-with > contains) and drop unrelated noise
+                val normQ = normalizeVi(trimmed)
+                val combined = mergedVsmov + uniqueCobe + uniqueMephim
+                val matched = combined.filter { titleMatchRank(it, normQ) < 3 }
+                results = (if (matched.isNotEmpty()) matched else combined)
+                    .sortedBy { titleMatchRank(it, normQ) }
+                gridState.scrollToItem(0)
             }
         } catch (_: Exception) {
             results = emptyList()
@@ -107,7 +140,6 @@ fun SearchScreen(
         }
     }
 
-    // Load trending recommendations when opening Search screen
     LaunchedEffect(Unit) {
         try {
             coroutineScope {
@@ -126,13 +158,13 @@ fun SearchScreen(
         }
     }
 
-    // Live instant search as user types (>= 2 characters, 350ms debounce)
     LaunchedEffect(query) {
         val trimmed = query.trim()
         if (trimmed.isEmpty()) {
             results = emptyList()
             hasSearched = false
             isSearching = false
+            gridState.scrollToItem(0)
             return@LaunchedEffect
         }
         if (trimmed.length >= 2) {
@@ -151,53 +183,78 @@ fun SearchScreen(
             .fillMaxSize()
             .background(BgDark)
             .statusBarsPadding()
-            .padding(top = 14.dp)
+            .padding(top = 12.dp)
     ) {
         Text(
-            text = "Tìm Kiếm Phim",
+            text = "Tìm Kiếm",
             color = TextPrimary,
-            fontSize = 19.sp,
+            fontSize = 18.sp,
             fontWeight = FontWeight.Bold,
             modifier = Modifier.padding(horizontal = 16.dp)
         )
 
-        Spacer(modifier = Modifier.height(10.dp))
+        Spacer(modifier = Modifier.height(8.dp))
 
+        // Compact 40dp search bar
         Row(
             verticalAlignment = Alignment.CenterVertically,
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(horizontal = 16.dp)
         ) {
-            OutlinedTextField(
-                value = query,
-                onValueChange = { query = it },
-                placeholder = { Text("Gõ vài chữ để gợi ý ngay...", color = TextSecondary, fontSize = 13.sp) },
-                leadingIcon = { Icon(Icons.Default.Search, contentDescription = null, tint = AccentGold, modifier = Modifier.size(18.dp)) },
-                trailingIcon = {
-                    if (query.isNotEmpty()) {
-                        IconButton(onClick = { query = "" }) {
-                            Icon(Icons.Default.Close, contentDescription = "Xóa", tint = TextSecondary, modifier = Modifier.size(18.dp))
-                        }
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier
+                    .weight(1f)
+                    .height(40.dp)
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(SurfaceDark)
+                    .border(1.dp, AccentGold.copy(alpha = 0.55f), RoundedCornerShape(10.dp))
+                    .padding(horizontal = 10.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.Default.Search,
+                    contentDescription = null,
+                    tint = AccentGold,
+                    modifier = Modifier.size(17.dp)
+                )
+                Spacer(modifier = Modifier.width(8.dp))
+                Box(modifier = Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
+                    if (query.isEmpty()) {
+                        Text(
+                            text = "Nhập tên phim...",
+                            color = TextSecondary,
+                            fontSize = 13.sp,
+                            maxLines = 1
+                        )
                     }
-                },
-                singleLine = true,
-                textStyle = LocalTextStyle.current.copy(fontSize = 14.sp),
-                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-                keyboardActions = KeyboardActions(onSearch = { performSearch(query) }),
-                colors = OutlinedTextFieldDefaults.colors(
-                    focusedBorderColor = AccentGold,
-                    unfocusedBorderColor = Color.White.copy(alpha = 0.2f),
-                    focusedTextColor = TextPrimary,
-                    unfocusedTextColor = TextPrimary,
-                    focusedContainerColor = SurfaceDark,
-                    unfocusedContainerColor = SurfaceDark
-                ),
-                modifier = Modifier.weight(1f)
-            )
+                    BasicTextField(
+                        value = query,
+                        onValueChange = { query = it },
+                        singleLine = true,
+                        textStyle = TextStyle(color = TextPrimary, fontSize = 13.sp),
+                        cursorBrush = SolidColor(AccentGold),
+                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                        keyboardActions = KeyboardActions(onSearch = { performSearch(query) }),
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+                if (query.isNotEmpty()) {
+                    Icon(
+                        imageVector = Icons.Default.Close,
+                        contentDescription = "Xóa",
+                        tint = TextSecondary,
+                        modifier = Modifier
+                            .size(18.dp)
+                            .clickable { query = "" }
+                    )
+                }
+            }
             Spacer(modifier = Modifier.width(8.dp))
             Box(
+                contentAlignment = Alignment.Center,
                 modifier = Modifier
+                    .height(40.dp)
                     .clip(RoundedCornerShape(10.dp))
                     .background(if (btnFocused) Color.White else AccentGold)
                     .border(
@@ -207,14 +264,14 @@ fun SearchScreen(
                     .onFocusChanged { btnFocused = it.isFocused }
                     .focusable()
                     .clickable { performSearch(query) }
-                    .padding(horizontal = 16.dp, vertical = 14.dp)
+                    .padding(horizontal = 14.dp)
             ) {
-                Text("Tìm", color = BgDark, fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                Text("Tìm", color = BgDark, fontWeight = FontWeight.Bold, fontSize = 12.sp)
             }
         }
 
         if (recentSearches.isNotEmpty()) {
-            Spacer(modifier = Modifier.height(10.dp))
+            Spacer(modifier = Modifier.height(8.dp))
             LazyRow(
                 contentPadding = PaddingValues(horizontal = 16.dp),
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -229,12 +286,12 @@ fun SearchScreen(
             }
         }
 
-        Spacer(modifier = Modifier.height(12.dp))
+        Spacer(modifier = Modifier.height(10.dp))
 
         val displayList = if (query.trim().length >= 2 || hasSearched) results else trendingMovies
         val sectionLabel = when {
-            isSearching -> "Đang tìm gợi ý cho \"${query.trim()}\"..."
-            query.trim().length >= 2 || hasSearched -> "Kết quả gợi ý (${results.size})"
+            isSearching -> "Đang tìm theo tên \"${query.trim()}\"..."
+            query.trim().length >= 2 || hasSearched -> "Kết quả theo tên phim (${results.size})"
             else -> "Phim Đề Xuất Đang Hot"
         }
 
@@ -254,7 +311,7 @@ fun SearchScreen(
             }
             (query.trim().length >= 2 || hasSearched) && !isSearching && results.isEmpty() -> {
                 Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                    Text("Không tìm thấy phim nào cho \"$query\"", color = TextSecondary, fontSize = 14.sp)
+                    Text("Không tìm thấy phim nào khớp tên \"$query\"", color = TextSecondary, fontSize = 13.sp)
                 }
             }
             else -> {
@@ -263,6 +320,7 @@ fun SearchScreen(
                     val hPad = if (maxWidth < 600.dp) 12.dp else 24.dp
                     val spacing = if (maxWidth < 600.dp) 10.dp else 16.dp
                     LazyVerticalGrid(
+                        state = gridState,
                         columns = GridCells.Fixed(cols),
                         contentPadding = PaddingValues(horizontal = hPad, vertical = 8.dp),
                         horizontalArrangement = Arrangement.spacedBy(spacing),
