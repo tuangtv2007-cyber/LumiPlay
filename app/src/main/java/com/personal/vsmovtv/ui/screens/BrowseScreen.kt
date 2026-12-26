@@ -30,7 +30,7 @@ import com.personal.vsmovtv.ui.components.MoviePosterCard
 import com.personal.vsmovtv.ui.theme.*
 
 enum class BrowseMode {
-    SERIES, MOVIES, CATEGORIES
+    MOVIES, SERIES, TRENDING, CATEGORIES, ALL
 }
 
 @Composable
@@ -41,45 +41,52 @@ fun BrowseScreen(
     val isTv = LocalIsTv.current
     var activeMode by remember(mode) { mutableStateOf(mode) }
     var categories by remember { mutableStateOf<List<TaxonomyItem>>(emptyList()) }
-    var selectedSlug by remember(activeMode) {
-        mutableStateOf(
-            when (activeMode) {
-                BrowseMode.SERIES -> "phim-bo"
-                BrowseMode.MOVIES -> "phim-le"
-                BrowseMode.CATEGORIES -> "hanh-dong"
-            }
-        )
-    }
+    var selectedCategorySlug by remember { mutableStateOf("hanh-dong") }
     var movies by remember { mutableStateOf<List<MovieItem>>(emptyList()) }
     var currentPage by remember { mutableIntStateOf(1) }
     var totalPages by remember { mutableIntStateOf(1) }
     var isLoading by remember { mutableStateOf(true) }
     var isLoadingMore by remember { mutableStateOf(false) }
+    var errorMsg by remember { mutableStateOf<String?>(null) }
+    var retryTick by remember { mutableIntStateOf(0) }
+
+    suspend fun fetchPage(targetMode: BrowseMode, catSlug: String, page: Int): Pair<List<MovieItem>, Int> {
+        val resp = when (targetMode) {
+            BrowseMode.MOVIES -> VsmovApi.instance.getMovieList("phim-le", page)
+            BrowseMode.SERIES -> VsmovApi.instance.getMovieList("phim-bo", page)
+            BrowseMode.TRENDING -> VsmovApi.instance.getMovieList("thinh-hanh", page)
+            BrowseMode.ALL -> VsmovApi.instance.getMovieList("phim-moi-cap-nhat", page)
+            BrowseMode.CATEGORIES -> VsmovApi.instance.getMoviesByCategory(catSlug, page)
+        }
+        return resp.items.distinctBy { it.slug } to (resp.pagination?.totalPages ?: 1)
+    }
 
     LaunchedEffect(activeMode) {
         if (activeMode == BrowseMode.CATEGORIES && categories.isEmpty()) {
             try {
                 categories = VsmovApi.instance.getCategories().data?.items.orEmpty()
-                if (categories.isNotEmpty() && categories.none { it.slug == selectedSlug }) {
-                    selectedSlug = categories.first().slug
+                if (categories.isNotEmpty() && categories.none { it.slug == selectedCategorySlug }) {
+                    selectedCategorySlug = categories.first().slug
                 }
             } catch (_: Exception) {
             }
         }
     }
 
-    LaunchedEffect(activeMode, selectedSlug) {
+    LaunchedEffect(activeMode, selectedCategorySlug, retryTick) {
         isLoading = true
+        errorMsg = null
         currentPage = 1
         try {
-            val resp = when (activeMode) {
-                BrowseMode.SERIES, BrowseMode.MOVIES -> VsmovApi.instance.getMovieList(selectedSlug, 1)
-                BrowseMode.CATEGORIES -> VsmovApi.instance.getMoviesByCategory(selectedSlug, 1)
+            val (items, pages) = fetchPage(activeMode, selectedCategorySlug, 1)
+            movies = items
+            totalPages = pages
+            if (items.isEmpty()) {
+                errorMsg = "Không có phim nào trong mục này."
             }
-            movies = resp.items
-            totalPages = resp.pagination?.totalPages ?: 1
-        } catch (_: Exception) {
+        } catch (e: Exception) {
             movies = emptyList()
+            errorMsg = "Lỗi tải phim: ${e.localizedMessage ?: "Kiểm tra kết nối mạng"}"
         } finally {
             isLoading = false
         }
@@ -89,129 +96,116 @@ fun BrowseScreen(
         if (currentPage <= 1) return@LaunchedEffect
         isLoadingMore = true
         try {
-            val resp = when (activeMode) {
-                BrowseMode.SERIES, BrowseMode.MOVIES -> VsmovApi.instance.getMovieList(selectedSlug, currentPage)
-                BrowseMode.CATEGORIES -> VsmovApi.instance.getMoviesByCategory(selectedSlug, currentPage)
-            }
+            val (items, _) = fetchPage(activeMode, selectedCategorySlug, currentPage)
             val existingSlugs = movies.map { it.slug }.toHashSet()
-            movies = movies + resp.items.filterNot { it.slug in existingSlugs }
+            movies = movies + items.filterNot { it.slug in existingSlugs }
         } catch (_: Exception) {
         } finally {
             isLoadingMore = false
         }
     }
 
+    val hPad = if (isTv) 28.dp else 16.dp
+
     Column(
         modifier = Modifier
             .fillMaxSize()
             .background(BgDark)
             .statusBarsPadding()
-            .padding(top = 16.dp)
+            .padding(top = 14.dp)
     ) {
-        val headerTitle = when (activeMode) {
-            BrowseMode.SERIES -> "Phim Bộ"
-            BrowseMode.MOVIES -> "Phim Lẻ"
-            BrowseMode.CATEGORIES -> "Thể Loại"
-        }
-
         Text(
-            text = if (isTv) headerTitle else "Khám Phá",
+            text = "Khám Phá",
             color = TextPrimary,
             fontSize = if (isTv) 22.sp else 19.sp,
             fontWeight = FontWeight.Bold,
-            modifier = Modifier.padding(horizontal = if (isTv) 28.dp else 16.dp)
+            modifier = Modifier.padding(horizontal = hPad)
         )
 
-        if (!isTv) {
-            Spacer(modifier = Modifier.height(10.dp))
-            LazyRow(
-                contentPadding = PaddingValues(horizontal = 16.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                val modes = listOf(
-                    BrowseMode.SERIES to "Phim Bộ",
-                    BrowseMode.MOVIES to "Phim Lẻ",
-                    BrowseMode.CATEGORIES to "Thể Loại"
+        Spacer(modifier = Modifier.height(10.dp))
+
+        // Main Browse Tabs matching user's exact request: Phim lẻ | Phim bộ | Thịnh hành | Thể loại | Tất cả
+        val mainTabs = listOf(
+            BrowseMode.MOVIES to "Phim lẻ",
+            BrowseMode.SERIES to "Phim bộ",
+            BrowseMode.TRENDING to "Thịnh hành",
+            BrowseMode.CATEGORIES to "Thể loại",
+            BrowseMode.ALL to "Tất cả"
+        )
+        LazyRow(
+            contentPadding = PaddingValues(horizontal = hPad),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            items(mainTabs) { (m, label) ->
+                FilterChipItem(
+                    label = label,
+                    selected = activeMode == m,
+                    onClick = { activeMode = m }
                 )
-                items(modes) { (m, label) ->
-                    FilterChipItem(
-                        label = label,
-                        selected = activeMode == m,
-                        onClick = { activeMode = m }
-                    )
-                }
             }
         }
 
         if (activeMode == BrowseMode.CATEGORIES && categories.isNotEmpty()) {
-            Spacer(modifier = Modifier.height(12.dp))
+            Spacer(modifier = Modifier.height(8.dp))
             LazyRow(
-                contentPadding = PaddingValues(horizontal = if (isTv) 28.dp else 16.dp),
-                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                contentPadding = PaddingValues(horizontal = hPad),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 items(categories, key = { it.slug }) { cat ->
                     FilterChipItem(
                         label = cat.name,
-                        selected = cat.slug == selectedSlug,
-                        onClick = { selectedSlug = cat.slug }
-                    )
-                }
-            }
-        } else if (activeMode != BrowseMode.CATEGORIES) {
-            val quickTabs = if (activeMode == BrowseMode.SERIES) {
-                listOf("phim-bo" to "Tất cả Phim Bộ", "hoat-hinh" to "Hoạt Hình", "dang-chieu" to "Đang Chiếu")
-            } else {
-                listOf("phim-le" to "Tất cả Phim Lẻ", "chieu-rap" to "Chiếu Rạp", "thuyet-minh" to "Thuyết Minh")
-            }
-            Spacer(modifier = Modifier.height(12.dp))
-            LazyRow(
-                contentPadding = PaddingValues(horizontal = if (isTv) 28.dp else 16.dp),
-                horizontalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                items(quickTabs) { (slug, label) ->
-                    FilterChipItem(
-                        label = label,
-                        selected = slug == selectedSlug,
-                        onClick = { selectedSlug = slug }
+                        selected = cat.slug == selectedCategorySlug,
+                        onClick = { selectedCategorySlug = cat.slug }
                     )
                 }
             }
         }
 
-        Spacer(modifier = Modifier.height(18.dp))
+        Spacer(modifier = Modifier.height(10.dp))
 
-        if (isLoading) {
-            Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                CircularProgressIndicator(color = AccentOrange)
-            }
-        } else {
-            BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
-                val cols = when {
-                    maxWidth < 460.dp -> 3
-                    maxWidth < 720.dp -> 4
-                    maxWidth < 1000.dp -> 5
-                    else -> 6
+        when {
+            isLoading -> {
+                Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                    CircularProgressIndicator(color = AccentGold)
                 }
-                val hPad = if (maxWidth < 600.dp) 12.dp else 24.dp
-                val spacing = if (maxWidth < 600.dp) 10.dp else 16.dp
-                LazyVerticalGrid(
-                    columns = GridCells.Fixed(cols),
-                    contentPadding = PaddingValues(horizontal = hPad, vertical = 12.dp),
-                    horizontalArrangement = Arrangement.spacedBy(spacing),
-                    verticalArrangement = Arrangement.spacedBy(spacing),
-                    modifier = Modifier.fillMaxSize()
-                ) {
-                    itemsIndexed(movies, key = { _, m -> m.slug }) { index, movie ->
-                        if (index >= movies.size - 6 && currentPage < totalPages && !isLoadingMore) {
-                            LaunchedEffect(currentPage) {
-                                currentPage += 1
-                            }
-                        }
-                        MoviePosterCard(
-                            movie = movie,
-                            fillWidth = true,
-                            onClick = { onMovieClick(movie.slug) }
+            }
+            errorMsg != null && movies.isEmpty() -> {
+                Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        Text(text = errorMsg!!, color = TextSecondary, fontSize = 13.sp)
+                        Spacer(modifier = Modifier.height(10.dp))
+                        FilterChipItem(
+                            label = "Thử lại",
+                            selected = true,
+                            onClick = { retryTick += 1 }
                         )
+                    }
+                }
+            }
+            else -> {
+                BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+                    val cols = gridColumnsFor(maxWidth)
+                    val gridPad = if (maxWidth < 600.dp) 12.dp else 24.dp
+                    val spacing = if (maxWidth < 600.dp) 10.dp else 16.dp
+                    LazyVerticalGrid(
+                        columns = GridCells.Fixed(cols),
+                        contentPadding = PaddingValues(horizontal = gridPad, vertical = 8.dp),
+                        horizontalArrangement = Arrangement.spacedBy(spacing),
+                        verticalArrangement = Arrangement.spacedBy(spacing),
+                        modifier = Modifier.fillMaxSize()
+                    ) {
+                        itemsIndexed(movies, key = { idx, m -> "${m.slug}_$idx" }) { index, movie ->
+                            if (index >= movies.size - 6 && currentPage < totalPages && !isLoadingMore) {
+                                LaunchedEffect(currentPage) {
+                                    currentPage += 1
+                                }
+                            }
+                            MoviePosterCard(
+                                movie = movie,
+                                fillWidth = true,
+                                onClick = { onMovieClick(movie.slug) }
+                            )
+                        }
                     }
                 }
             }
@@ -232,7 +226,7 @@ fun FilterChipItem(
             .clip(RoundedCornerShape(16.dp))
             .background(
                 when {
-                    selected -> AccentGold
+                    selected -> SurfaceElevated
                     focused -> SurfaceElevated
                     else -> SurfaceDark
                 }
@@ -240,7 +234,11 @@ fun FilterChipItem(
             .border(
                 BorderStroke(
                     width = if (focused) 2.dp else 1.dp,
-                    color = if (focused) Color.White else Color.White.copy(alpha = 0.12f)
+                    color = when {
+                        focused -> Color.White
+                        selected -> AccentGold.copy(alpha = 0.7f)
+                        else -> Color.White.copy(alpha = 0.14f)
+                    }
                 ),
                 RoundedCornerShape(16.dp)
             )
@@ -248,16 +246,16 @@ fun FilterChipItem(
             .focusable()
             .clickable { onClick() }
             .padding(
-                horizontal = if (isTv) 14.dp else 10.dp,
-                vertical = if (isTv) 7.dp else 5.dp
+                horizontal = if (isTv) 14.dp else 11.dp,
+                vertical = if (isTv) 7.dp else 6.dp
             )
     ) {
         Text(
             text = label,
             color = when {
-                selected -> BgDark
+                selected -> AccentGold
                 focused -> Color.White
-                else -> TextSecondary
+                else -> TextPrimary.copy(alpha = 0.85f)
             },
             fontSize = if (isTv) 12.sp else 11.sp,
             fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
