@@ -6,6 +6,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.focusable
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
@@ -14,6 +15,8 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material3.*
@@ -24,6 +27,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalLifecycleOwner
 import androidx.compose.ui.text.font.FontWeight
@@ -326,10 +330,27 @@ private fun CobephimStyleHeroBanner(
     var watchFocused by remember { mutableStateOf(false) }
     var refreshFocused by remember { mutableStateOf(false) }
 
+    var totalDragX by remember { mutableFloatStateOf(0f) }
+
     Box(
         modifier = Modifier
             .fillMaxWidth()
             .height(if (isTv) 390.dp else 320.dp)
+            .pointerInput(movies.size, selectedIndex) {
+                if (isTv || movies.size <= 1) return@pointerInput
+                detectHorizontalDragGestures(
+                    onDragStart = { totalDragX = 0f },
+                    onHorizontalDrag = { _, dragAmount -> totalDragX += dragAmount },
+                    onDragEnd = {
+                        if (totalDragX < -55f) {
+                            onSelectIndex((selectedIndex + 1) % movies.size)
+                        } else if (totalDragX > 55f) {
+                            onSelectIndex((selectedIndex - 1 + movies.size) % movies.size)
+                        }
+                        totalDragX = 0f
+                    }
+                )
+            }
     ) {
         Crossfade(
             targetState = movie,
@@ -536,6 +557,54 @@ private fun CobephimStyleHeroBanner(
                         }
                     }
                 }
+            }
+        }
+
+        // TV compact left/right circular arrow buttons
+        if (isTv && movies.size > 1) {
+            var leftFocused by remember { mutableStateOf(false) }
+            var rightFocused by remember { mutableStateOf(false) }
+
+            Box(
+                contentAlignment = Alignment.Center,
+                modifier = Modifier
+                    .align(Alignment.CenterStart)
+                    .padding(start = 14.dp)
+                    .size(34.dp)
+                    .clip(CircleShape)
+                    .background(if (leftFocused) AccentGold else Color.Black.copy(alpha = 0.48f))
+                    .border(1.dp, if (leftFocused) Color.White else Color.White.copy(alpha = 0.25f), CircleShape)
+                    .onFocusChanged { leftFocused = it.isFocused }
+                    .focusable()
+                    .clickable { onSelectIndex((selectedIndex - 1 + movies.size) % movies.size) }
+            ) {
+                Icon(
+                    imageVector = Icons.AutoMirrored.Filled.KeyboardArrowLeft,
+                    contentDescription = "Phim trước",
+                    tint = if (leftFocused) BgDark else Color.White,
+                    modifier = Modifier.size(20.dp)
+                )
+            }
+
+            Box(
+                contentAlignment = Alignment.Center,
+                modifier = Modifier
+                    .align(Alignment.CenterEnd)
+                    .padding(end = 14.dp)
+                    .size(34.dp)
+                    .clip(CircleShape)
+                    .background(if (rightFocused) AccentGold else Color.Black.copy(alpha = 0.48f))
+                    .border(1.dp, if (rightFocused) Color.White else Color.White.copy(alpha = 0.25f), CircleShape)
+                    .onFocusChanged { rightFocused = it.isFocused }
+                    .focusable()
+                    .clickable { onSelectIndex((selectedIndex + 1) % movies.size) }
+            ) {
+                Icon(
+                    imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                    contentDescription = "Phim tiếp",
+                    tint = if (rightFocused) BgDark else Color.White,
+                    modifier = Modifier.size(20.dp)
+                )
             }
         }
 
