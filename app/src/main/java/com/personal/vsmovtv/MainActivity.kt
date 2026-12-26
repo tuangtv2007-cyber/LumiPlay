@@ -179,91 +179,101 @@ fun VSMovTvApp(localStore: LocalStore) {
         }
 
         is AppScreen.Main -> {
-            if (BuildConfig.IS_TV) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .background(BgDark)
-                ) {
-                    TvNavigationRail(
-                        selectedTab = currentTab,
-                        onSelectTab = { tab ->
-                            currentTab = tab
-                            currentScreen = AppScreen.Main(tab)
-                        }
-                    )
-                    Box(modifier = Modifier.weight(1f).fillMaxHeight()) {
-                        MainTabContent(
-                            currentTab = currentTab,
-                            localStore = localStore,
-                            onMovieClick = ::openMovie,
-                            onContinueClick = ::resumeHistory,
-                            onSelectTab = { tab ->
-                                currentTab = tab
-                                currentScreen = AppScreen.Main(tab)
-                            }
-                        )
-                    }
-                }
-            } else {
-                Scaffold(
-                    containerColor = BgDark,
-                    bottomBar = {
-                        NavigationBar(
-                            containerColor = SurfaceDark,
-                            contentColor = TextPrimary,
-                            tonalElevation = 0.dp
-                        ) {
-                            MobileBottomTabs.forEach { tab ->
-                                val selected = currentTab == tab ||
-                                    (tab == NavTab.CATEGORIES && (currentTab == NavTab.SERIES || currentTab == NavTab.MOVIES))
-                                NavigationBarItem(
-                                    selected = selected,
-                                    onClick = {
-                                        currentTab = tab
-                                        currentScreen = AppScreen.Main(tab)
-                                    },
-                                    icon = {
-                                        Icon(
-                                            imageVector = tab.icon,
-                                            contentDescription = tab.label,
-                                            modifier = Modifier.size(22.dp)
-                                        )
-                                    },
-                                    label = {
-                                        Text(
-                                            text = if (tab == NavTab.CATEGORIES) "Khám phá" else tab.label,
-                                            fontSize = 11.sp,
-                                            maxLines = 1
-                                        )
-                                    },
-                                    colors = NavigationBarItemDefaults.colors(
-                                        selectedIconColor = AccentGold,
-                                        selectedTextColor = AccentGold,
-                                        unselectedIconColor = TextSecondary,
-                                        unselectedTextColor = TextSecondary,
-                                        indicatorColor = SurfaceElevated
-                                    )
-                                )
-                            }
-                        }
-                    }
-                ) { innerPadding ->
-                    Box(
+            BoxWithConstraints(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(BgDark)
+            ) {
+                val useFullRail = BuildConfig.IS_TV || maxWidth >= 900.dp
+                val useCompactRail = !useFullRail && maxWidth >= 600.dp
+
+                if (useFullRail || useCompactRail) {
+                    Row(
                         modifier = Modifier
                             .fillMaxSize()
-                            .padding(innerPadding)
+                            .background(BgDark)
                     ) {
-                        MainTabContent(
-                            currentTab = currentTab,
-                            localStore = localStore,
-                            onMovieClick = ::openMovie,
-                            onContinueClick = ::resumeHistory,
+                        TvNavigationRail(
+                            selectedTab = currentTab,
+                            compact = useCompactRail,
                             onSelectTab = { tab ->
                                 currentTab = tab
                                 currentScreen = AppScreen.Main(tab)
                             }
                         )
+                        Box(modifier = Modifier.weight(1f).fillMaxHeight()) {
+                            MainTabContent(
+                                currentTab = currentTab,
+                                localStore = localStore,
+                                onMovieClick = ::openMovie,
+                                onContinueClick = ::resumeHistory,
+                                onSelectTab = { tab ->
+                                    currentTab = tab
+                                    currentScreen = AppScreen.Main(tab)
+                                }
+                            )
+                        }
+                    }
+                } else {
+                    Scaffold(
+                        containerColor = BgDark,
+                        bottomBar = {
+                            NavigationBar(
+                                containerColor = SurfaceDark,
+                                contentColor = TextPrimary,
+                                tonalElevation = 0.dp
+                            ) {
+                                MobileBottomTabs.forEach { tab ->
+                                    val selected = currentTab == tab ||
+                                        (tab == NavTab.CATEGORIES && (currentTab == NavTab.SERIES || currentTab == NavTab.MOVIES))
+                                    NavigationBarItem(
+                                        selected = selected,
+                                        onClick = {
+                                            currentTab = tab
+                                            currentScreen = AppScreen.Main(tab)
+                                        },
+                                        icon = {
+                                            Icon(
+                                                imageVector = tab.icon,
+                                                contentDescription = tab.label,
+                                                modifier = Modifier.size(22.dp)
+                                            )
+                                        },
+                                        label = {
+                                            Text(
+                                                text = if (tab == NavTab.CATEGORIES) "Khám phá" else tab.label,
+                                                fontSize = 11.sp,
+                                                maxLines = 1
+                                            )
+                                        },
+                                        colors = NavigationBarItemDefaults.colors(
+                                            selectedIconColor = AccentGold,
+                                            selectedTextColor = AccentGold,
+                                            unselectedIconColor = TextSecondary,
+                                            unselectedTextColor = TextSecondary,
+                                            indicatorColor = SurfaceElevated
+                                        )
+                                    )
+                                }
+                            }
+                        }
+                    ) { innerPadding ->
+                        Box(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .padding(innerPadding)
+                        ) {
+                            MainTabContent(
+                                currentTab = currentTab,
+                                localStore = localStore,
+                                onMovieClick = ::openMovie,
+                                onContinueClick = ::resumeHistory,
+                                onSelectTab = { tab ->
+                                    currentTab = tab
+                                    currentScreen = AppScreen.Main(tab)
+                                }
+                            )
+                        }
                     }
                 }
             }
@@ -316,20 +326,22 @@ private fun MainTabContent(
 @Composable
 private fun TvNavigationRail(
     selectedTab: NavTab,
+    compact: Boolean = false,
     onSelectTab: (NavTab) -> Unit
 ) {
     Column(
         modifier = Modifier
-            .width(192.dp)
+            .width(if (compact) 72.dp else 192.dp)
             .fillMaxHeight()
             .background(SurfaceDark)
             .verticalScroll(rememberScrollState())
-            .padding(vertical = 20.dp, horizontal = 12.dp),
-        verticalArrangement = Arrangement.spacedBy(6.dp)
+            .padding(vertical = 20.dp, horizontal = if (compact) 8.dp else 12.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp),
+        horizontalAlignment = if (compact) Alignment.CenterHorizontally else Alignment.Start
     ) {
         Row(
             verticalAlignment = Alignment.CenterVertically,
-            modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp)
+            modifier = Modifier.padding(horizontal = if (compact) 0.dp else 10.dp, vertical = 8.dp)
         ) {
             Box(
                 modifier = Modifier
@@ -337,14 +349,16 @@ private fun TvNavigationRail(
                     .clip(RoundedCornerShape(3.dp))
                     .background(AccentGold)
             )
-            Spacer(modifier = Modifier.width(8.dp))
-            Text(
-                text = "VSMOV TV",
-                color = TextPrimary,
-                fontSize = 17.sp,
-                fontWeight = FontWeight.ExtraBold,
-                letterSpacing = 0.8.sp
-            )
+            if (!compact) {
+                Spacer(modifier = Modifier.width(8.dp))
+                Text(
+                    text = "VSMOV TV",
+                    color = TextPrimary,
+                    fontSize = 17.sp,
+                    fontWeight = FontWeight.ExtraBold,
+                    letterSpacing = 0.8.sp
+                )
+            }
         }
 
         Spacer(modifier = Modifier.height(6.dp))
@@ -355,6 +369,7 @@ private fun TvNavigationRail(
 
             Row(
                 verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = if (compact) Arrangement.Center else Arrangement.Start,
                 modifier = Modifier
                     .fillMaxWidth()
                     .clip(RoundedCornerShape(10.dp))
@@ -375,7 +390,7 @@ private fun TvNavigationRail(
                     .onFocusChanged { focused = it.isFocused }
                     .focusable()
                     .clickable { onSelectTab(tab) }
-                    .padding(horizontal = 14.dp, vertical = 10.dp)
+                    .padding(horizontal = if (compact) 0.dp else 14.dp, vertical = 10.dp)
             ) {
                 Icon(
                     imageVector = tab.icon,
@@ -387,17 +402,19 @@ private fun TvNavigationRail(
                     },
                     modifier = Modifier.size(20.dp)
                 )
-                Spacer(modifier = Modifier.width(12.dp))
-                Text(
-                    text = tab.label,
-                    color = when {
-                        focused -> BgDark
-                        isSelected -> Color.White
-                        else -> TextSecondary
-                    },
-                    fontSize = 14.sp,
-                    fontWeight = if (focused || isSelected) FontWeight.Bold else FontWeight.Medium
-                )
+                if (!compact) {
+                    Spacer(modifier = Modifier.width(12.dp))
+                    Text(
+                        text = tab.label,
+                        color = when {
+                            focused -> BgDark
+                            isSelected -> Color.White
+                            else -> TextSecondary
+                        },
+                        fontSize = 14.sp,
+                        fontWeight = if (focused || isSelected) FontWeight.Bold else FontWeight.Medium
+                    )
+                }
             }
         }
     }

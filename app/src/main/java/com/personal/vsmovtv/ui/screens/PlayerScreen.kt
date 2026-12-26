@@ -48,6 +48,7 @@ import androidx.media3.common.TrackSelectionOverride
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.hls.HlsMediaSource
+import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.media3.ui.PlayerView
 import com.personal.vsmovtv.BuildConfig
 import com.personal.vsmovtv.data.api.StreamResolver
@@ -90,6 +91,7 @@ fun PlayerScreen(
     var currentPosMs by remember { mutableLongStateOf(0L) }
     var durationMs by remember { mutableLongStateOf(0L) }
     var subtitlesEnabled by remember { mutableStateOf(true) }
+    var resizeMode by remember { mutableIntStateOf(AspectRatioFrameLayout.RESIZE_MODE_FIT) }
 
     val playPauseFocus = remember { FocusRequester() }
 
@@ -286,11 +288,15 @@ fun PlayerScreen(
                         player = exoPlayer
                         useController = false
                         keepScreenOn = true
+                        this.resizeMode = resizeMode
                         layoutParams = ViewGroup.LayoutParams(
                             ViewGroup.LayoutParams.MATCH_PARENT,
                             ViewGroup.LayoutParams.MATCH_PARENT
                         )
                     }
+                },
+                update = { view ->
+                    view.resizeMode = resizeMode
                 },
                 modifier = Modifier.fillMaxSize()
             )
@@ -427,6 +433,21 @@ fun PlayerScreen(
                                     .buildUpon()
                                     .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, !subtitlesEnabled)
                                     .build()
+                            }
+                        )
+                        PlayerControlBtn(
+                            icon = Icons.Default.AspectRatio,
+                            label = when (resizeMode) {
+                                AspectRatioFrameLayout.RESIZE_MODE_FILL -> "Lấp đầy"
+                                AspectRatioFrameLayout.RESIZE_MODE_ZOOM -> "Phóng to"
+                                else -> "Vừa khung"
+                            },
+                            onClick = {
+                                resizeMode = when (resizeMode) {
+                                    AspectRatioFrameLayout.RESIZE_MODE_FIT -> AspectRatioFrameLayout.RESIZE_MODE_ZOOM
+                                    AspectRatioFrameLayout.RESIZE_MODE_ZOOM -> AspectRatioFrameLayout.RESIZE_MODE_FILL
+                                    else -> AspectRatioFrameLayout.RESIZE_MODE_FIT
+                                }
                             }
                         )
                         if (resolvedStream?.embedUrl?.isNotBlank() == true) {

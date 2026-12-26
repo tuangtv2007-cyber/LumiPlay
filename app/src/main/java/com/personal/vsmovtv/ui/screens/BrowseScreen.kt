@@ -162,23 +162,34 @@ fun BrowseScreen(
                 CircularProgressIndicator(color = AccentOrange)
             }
         } else {
-            LazyVerticalGrid(
-                columns = if (BuildConfig.IS_TV) GridCells.Adaptive(minSize = 152.dp) else GridCells.Fixed(3),
-                contentPadding = PaddingValues(horizontal = if (BuildConfig.IS_TV) 28.dp else 12.dp, vertical = 12.dp),
-                horizontalArrangement = Arrangement.spacedBy(if (BuildConfig.IS_TV) 16.dp else 10.dp),
-                verticalArrangement = Arrangement.spacedBy(if (BuildConfig.IS_TV) 20.dp else 14.dp),
-                modifier = Modifier.fillMaxSize()
-            ) {
-                itemsIndexed(movies, key = { _, m -> m.slug }) { index, movie ->
-                    if (index >= movies.size - 6 && currentPage < totalPages && !isLoadingMore) {
-                        LaunchedEffect(currentPage) {
-                            currentPage += 1
+            BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+                val cols = when {
+                    maxWidth < 460.dp -> 3
+                    maxWidth < 720.dp -> 4
+                    maxWidth < 1000.dp -> 5
+                    else -> 6
+                }
+                val hPad = if (maxWidth < 600.dp) 12.dp else 24.dp
+                val spacing = if (maxWidth < 600.dp) 10.dp else 16.dp
+                LazyVerticalGrid(
+                    columns = GridCells.Fixed(cols),
+                    contentPadding = PaddingValues(horizontal = hPad, vertical = 12.dp),
+                    horizontalArrangement = Arrangement.spacedBy(spacing),
+                    verticalArrangement = Arrangement.spacedBy(spacing),
+                    modifier = Modifier.fillMaxSize()
+                ) {
+                    itemsIndexed(movies, key = { _, m -> m.slug }) { index, movie ->
+                        if (index >= movies.size - 6 && currentPage < totalPages && !isLoadingMore) {
+                            LaunchedEffect(currentPage) {
+                                currentPage += 1
+                            }
                         }
+                        MoviePosterCard(
+                            movie = movie,
+                            fillWidth = true,
+                            onClick = { onMovieClick(movie.slug) }
+                        )
                     }
-                    MoviePosterCard(
-                        movie = movie,
-                        onClick = { onMovieClick(movie.slug) }
-                    )
                 }
             }
         }

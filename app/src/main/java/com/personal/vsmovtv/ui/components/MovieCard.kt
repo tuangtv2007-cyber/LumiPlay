@@ -33,14 +33,15 @@ fun MoviePosterCard(
     movie: MovieItem,
     onClick: () -> Unit,
     showSourceBadge: Boolean = false,
+    fillWidth: Boolean = false,
     modifier: Modifier = Modifier
 ) {
     var isFocused by remember { mutableStateOf(false) }
-    val scale by animateFloatAsState(targetValue = if (isFocused) 1.07f else 1f, label = "cardScale")
+    val scale by animateFloatAsState(targetValue = if (isFocused) 1.06f else 1f, label = "cardScale")
 
     Column(
         modifier = modifier
-            .width(154.dp)
+            .then(if (fillWidth) Modifier.fillMaxWidth() else Modifier.width(148.dp))
             .scale(scale)
             .onFocusChanged { isFocused = it.isFocused }
             .focusable()
@@ -49,7 +50,7 @@ fun MoviePosterCard(
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(228.dp)
+                .aspectRatio(2f / 3f)
                 .clip(RoundedCornerShape(12.dp))
                 .background(SurfaceDark)
                 .border(

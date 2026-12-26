@@ -167,19 +167,30 @@ fun SearchScreen(
                 }
             }
             else -> {
-                LazyVerticalGrid(
-                    columns = GridCells.Adaptive(minSize = 154.dp),
-                    contentPadding = PaddingValues(horizontal = 28.dp, vertical = 12.dp),
-                    horizontalArrangement = Arrangement.spacedBy(16.dp),
-                    verticalArrangement = Arrangement.spacedBy(20.dp),
-                    modifier = Modifier.fillMaxSize()
-                ) {
-                    items(results, key = { "${it.source}_${it.slug}" }) { movie ->
-                        MoviePosterCard(
-                            movie = movie,
-                            showSourceBadge = true,
-                            onClick = { onMovieClick(movie.slug, movie.source) }
-                        )
+                BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+                    val cols = when {
+                        maxWidth < 460.dp -> 3
+                        maxWidth < 720.dp -> 4
+                        maxWidth < 1000.dp -> 5
+                        else -> 6
+                    }
+                    val hPad = if (maxWidth < 600.dp) 12.dp else 24.dp
+                    val spacing = if (maxWidth < 600.dp) 10.dp else 16.dp
+                    LazyVerticalGrid(
+                        columns = GridCells.Fixed(cols),
+                        contentPadding = PaddingValues(horizontal = hPad, vertical = 12.dp),
+                        horizontalArrangement = Arrangement.spacedBy(spacing),
+                        verticalArrangement = Arrangement.spacedBy(spacing),
+                        modifier = Modifier.fillMaxSize()
+                    ) {
+                        items(results, key = { "${it.source}_${it.slug}" }) { movie ->
+                            MoviePosterCard(
+                                movie = movie,
+                                showSourceBadge = true,
+                                fillWidth = true,
+                                onClick = { onMovieClick(movie.slug, movie.source) }
+                            )
+                        }
                     }
                 }
             }

@@ -88,14 +88,20 @@ fun DetailScreen(
         return
     }
 
-    Box(modifier = Modifier.fillMaxSize().background(BgDark)) {
+    BoxWithConstraints(modifier = Modifier.fillMaxSize().background(BgDark)) {
+        val isCompact = maxWidth < 600.dp
+        val hPad = if (isCompact) 16.dp else 36.dp
+        val posterWidth = if (isCompact) 118.dp else 175.dp
+        val posterHeight = if (isCompact) 174.dp else 256.dp
+        val epCols = if (isCompact) 4 else 7
+
         AsyncImage(
             model = movie.fullThumbUrl(),
             contentDescription = movie.name,
             contentScale = ContentScale.Crop,
             modifier = Modifier
                 .fillMaxWidth()
-                .height(420.dp)
+                .height(if (isCompact) 280.dp else 420.dp)
         )
         Box(
             modifier = Modifier
@@ -111,20 +117,20 @@ fun DetailScreen(
 
         LazyColumn(
             modifier = Modifier.fillMaxSize(),
-            contentPadding = PaddingValues(horizontal = 36.dp, vertical = 28.dp)
+            contentPadding = PaddingValues(horizontal = hPad, vertical = if (isCompact) 18.dp else 28.dp)
         ) {
             item {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(24.dp)
+                    horizontalArrangement = Arrangement.spacedBy(if (isCompact) 14.dp else 24.dp)
                 ) {
                     AsyncImage(
                         model = movie.fullPosterUrl(),
                         contentDescription = movie.name,
                         contentScale = ContentScale.Crop,
                         modifier = Modifier
-                            .width(175.dp)
-                            .height(256.dp)
+                            .width(posterWidth)
+                            .height(posterHeight)
                             .clip(RoundedCornerShape(12.dp))
                             .border(1.dp, Color.White.copy(alpha = 0.15f), RoundedCornerShape(12.dp))
                     )
@@ -133,7 +139,7 @@ fun DetailScreen(
                         Text(
                             text = movie.name,
                             color = TextPrimary,
-                            fontSize = 28.sp,
+                            fontSize = if (isCompact) 20.sp else 28.sp,
                             fontWeight = FontWeight.ExtraBold
                         )
                         if (movie.originName.isNotBlank()) {
@@ -299,7 +305,7 @@ fun DetailScreen(
                         Spacer(modifier = Modifier.height(12.dp))
                     }
 
-                    val chunked = eps.withIndex().chunked(7)
+                    val chunked = eps.withIndex().chunked(epCols)
                     items(chunked.size) { rowIdx ->
                         Row(
                             horizontalArrangement = Arrangement.spacedBy(10.dp),
