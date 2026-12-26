@@ -1,7 +1,10 @@
 package com.personal.vsmovtv
 
+import android.app.Activity
+import android.content.pm.ActivityInfo
 import android.os.Bundle
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
@@ -9,11 +12,12 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
-import androidx.compose.material3.Icon
-import androidx.compose.material3.Text
+import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -21,6 +25,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -43,6 +48,14 @@ enum class NavTab(val label: String, val icon: ImageVector) {
     SETTINGS("Cài đặt", Icons.Default.Settings)
 }
 
+private val MobileBottomTabs = listOf(
+    NavTab.HOME,
+    NavTab.CATEGORIES,
+    NavTab.SEARCH,
+    NavTab.LIBRARY,
+    NavTab.SETTINGS
+)
+
 sealed interface AppScreen {
     data class Main(val tab: NavTab) : AppScreen
     data class Detail(val slug: String, val source: String, val returnTab: NavTab) : AppScreen
@@ -64,6 +77,10 @@ class MainActivity : ComponentActivity() {
         val localStore = LocalStore(applicationContext)
         VsmovApi.updateBaseUrl(localStore.baseUrl.value)
 
+        if (BuildConfig.IS_TV) {
+            requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE
+        }
+
         setContent {
             VSMovTVTheme {
                 VSMovTvApp(localStore = localStore)
@@ -75,8 +92,20 @@ class MainActivity : ComponentActivity() {
 @Composable
 fun VSMovTvApp(localStore: LocalStore) {
     val scope = rememberCoroutineScope()
+    val activity = LocalContext.current as? Activity
     var currentTab by remember { mutableStateOf(NavTab.HOME) }
     var currentScreen by remember { mutableStateOf<AppScreen>(AppScreen.Main(NavTab.HOME)) }
+
+    // On Mobile, lock landscape while playing video, restore sensor when leaving player
+    LaunchedEffect(currentScreen) {
+        if (!BuildConfig.IS_TV && activity != null) {
+            activity.requestedOrientation = if (currentScreen is AppScreen.Player) {
+                ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+            } else {
+                ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+            }
+        }
+    }
 
     fun openMovie(slug: String, source: String = "vsmov") {
         currentScreen = AppScreen.Detail(slug = slug, source = source, returnTab = currentTab)
@@ -127,7 +156,7 @@ fun VSMovTvApp(localStore: LocalStore) {
         }
 
         is AppScreen.Detail -> {
-            androidx.activity.compose.BackHandler {
+            BackHandler {
                 currentScreen = AppScreen.Main(screen.returnTab)
             }
             DetailScreen(
@@ -150,58 +179,137 @@ fun VSMovTvApp(localStore: LocalStore) {
         }
 
         is AppScreen.Main -> {
-            Row(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .background(BgDark)
-            ) {
-                TvNavigationRail(
-                    selectedTab = currentTab,
-                    onSelectTab = { tab ->
-                        currentTab = tab
-                        currentScreen = AppScreen.Main(tab)
-                    }
-                )
-
-                Box(modifier = Modifier.weight(1f).fillMaxHeight()) {
-                    when (currentTab) {
-                        NavTab.HOME -> HomeScreen(
+            if (BuildConfig.IS_TV) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(BgDark)
+                ) {
+                    TvNavigationRail(
+                        selectedTab = currentTab,
+                        onSelectTab = { tab ->
+                            currentTab = tab
+                            currentScreen = AppScreen.Main(tab)
+                        }
+                    )
+                    Box(modifier = Modifier.weight(1f).fillMaxHeight()) {
+                        MainTabContent(
+                            currentTab = currentTab,
                             localStore = localStore,
-                            onMovieClick = { slug, source -> openMovie(slug, source) },
+                            onMovieClick = ::openMovie,
                             onContinueClick = ::resumeHistory,
-                            onTopicClick = {
-                                currentTab = NavTab.CATEGORIES
-                                currentScreen = AppScreen.Main(NavTab.CATEGORIES)
+                            onSelectTab = { tab ->
+                                currentTab = tab
+                                currentScreen = AppScreen.Main(tab)
                             }
                         )
-                        NavTab.SERIES -> BrowseScreen(
-                            mode = BrowseMode.SERIES,
-                            onMovieClick = { slug -> openMovie(slug, "vsmov") }
-                        )
-                        NavTab.MOVIES -> BrowseScreen(
-                            mode = BrowseMode.MOVIES,
-                            onMovieClick = { slug -> openMovie(slug, "vsmov") }
-                        )
-                        NavTab.CATEGORIES -> BrowseScreen(
-                            mode = BrowseMode.CATEGORIES,
-                            onMovieClick = { slug -> openMovie(slug, "vsmov") }
-                        )
-                        NavTab.SEARCH -> SearchScreen(
+                    }
+                }
+            } else {
+                Scaffold(
+                    containerColor = BgDark,
+                    bottomBar = {
+                        NavigationBar(
+                            containerColor = SurfaceDark,
+                            contentColor = TextPrimary,
+                            tonalElevation = 0.dp
+                        ) {
+                            MobileBottomTabs.forEach { tab ->
+                                val selected = currentTab == tab ||
+                                    (tab == NavTab.CATEGORIES && (currentTab == NavTab.SERIES || currentTab == NavTab.MOVIES))
+                                NavigationBarItem(
+                                    selected = selected,
+                                    onClick = {
+                                        currentTab = tab
+                                        currentScreen = AppScreen.Main(tab)
+                                    },
+                                    icon = {
+                                        Icon(
+                                            imageVector = tab.icon,
+                                            contentDescription = tab.label,
+                                            modifier = Modifier.size(22.dp)
+                                        )
+                                    },
+                                    label = {
+                                        Text(
+                                            text = if (tab == NavTab.CATEGORIES) "Khám phá" else tab.label,
+                                            fontSize = 11.sp,
+                                            maxLines = 1
+                                        )
+                                    },
+                                    colors = NavigationBarItemDefaults.colors(
+                                        selectedIconColor = AccentGold,
+                                        selectedTextColor = AccentGold,
+                                        unselectedIconColor = TextSecondary,
+                                        unselectedTextColor = TextSecondary,
+                                        indicatorColor = SurfaceElevated
+                                    )
+                                )
+                            }
+                        }
+                    }
+                ) { innerPadding ->
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .padding(innerPadding)
+                    ) {
+                        MainTabContent(
+                            currentTab = currentTab,
                             localStore = localStore,
-                            onMovieClick = { slug, source -> openMovie(slug, source) }
-                        )
-                        NavTab.LIBRARY -> LibraryScreen(
-                            localStore = localStore,
-                            onMovieClick = { slug -> openMovie(slug, "vsmov") },
-                            onContinueClick = ::resumeHistory
-                        )
-                        NavTab.SETTINGS -> SettingsScreen(
-                            localStore = localStore
+                            onMovieClick = ::openMovie,
+                            onContinueClick = ::resumeHistory,
+                            onSelectTab = { tab ->
+                                currentTab = tab
+                                currentScreen = AppScreen.Main(tab)
+                            }
                         )
                     }
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun MainTabContent(
+    currentTab: NavTab,
+    localStore: LocalStore,
+    onMovieClick: (String, String) -> Unit,
+    onContinueClick: (WatchHistoryItem) -> Unit,
+    onSelectTab: (NavTab) -> Unit
+) {
+    when (currentTab) {
+        NavTab.HOME -> HomeScreen(
+            localStore = localStore,
+            onMovieClick = onMovieClick,
+            onContinueClick = onContinueClick,
+            onTopicClick = { onSelectTab(NavTab.CATEGORIES) }
+        )
+        NavTab.SERIES -> BrowseScreen(
+            mode = BrowseMode.SERIES,
+            onMovieClick = { slug -> onMovieClick(slug, "vsmov") }
+        )
+        NavTab.MOVIES -> BrowseScreen(
+            mode = BrowseMode.MOVIES,
+            onMovieClick = { slug -> onMovieClick(slug, "vsmov") }
+        )
+        NavTab.CATEGORIES -> BrowseScreen(
+            mode = BrowseMode.CATEGORIES,
+            onMovieClick = { slug -> onMovieClick(slug, "vsmov") }
+        )
+        NavTab.SEARCH -> SearchScreen(
+            localStore = localStore,
+            onMovieClick = onMovieClick
+        )
+        NavTab.LIBRARY -> LibraryScreen(
+            localStore = localStore,
+            onMovieClick = { slug -> onMovieClick(slug, "vsmov") },
+            onContinueClick = onContinueClick
+        )
+        NavTab.SETTINGS -> SettingsScreen(
+            localStore = localStore
+        )
     }
 }
 
@@ -212,33 +320,34 @@ private fun TvNavigationRail(
 ) {
     Column(
         modifier = Modifier
-            .width(196.dp)
+            .width(192.dp)
             .fillMaxHeight()
             .background(SurfaceDark)
-            .padding(vertical = 24.dp, horizontal = 12.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp)
+            .verticalScroll(rememberScrollState())
+            .padding(vertical = 20.dp, horizontal = 12.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp)
     ) {
         Row(
             verticalAlignment = Alignment.CenterVertically,
-            modifier = Modifier.padding(horizontal = 10.dp, vertical = 10.dp)
+            modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp)
         ) {
             Box(
                 modifier = Modifier
                     .size(10.dp)
                     .clip(RoundedCornerShape(3.dp))
-                    .background(AccentOrange)
+                    .background(AccentGold)
             )
             Spacer(modifier = Modifier.width(8.dp))
             Text(
                 text = "VSMOV TV",
                 color = TextPrimary,
-                fontSize = 18.sp,
+                fontSize = 17.sp,
                 fontWeight = FontWeight.ExtraBold,
                 letterSpacing = 0.8.sp
             )
         }
 
-        Spacer(modifier = Modifier.height(10.dp))
+        Spacer(modifier = Modifier.height(6.dp))
 
         NavTab.entries.forEach { tab ->
             var focused by remember { mutableStateOf(false) }
@@ -251,7 +360,7 @@ private fun TvNavigationRail(
                     .clip(RoundedCornerShape(10.dp))
                     .background(
                         when {
-                            focused -> AccentOrange
+                            focused -> AccentGold
                             isSelected -> SurfaceElevated
                             else -> Color.Transparent
                         }
@@ -266,14 +375,14 @@ private fun TvNavigationRail(
                     .onFocusChanged { focused = it.isFocused }
                     .focusable()
                     .clickable { onSelectTab(tab) }
-                    .padding(horizontal = 14.dp, vertical = 12.dp)
+                    .padding(horizontal = 14.dp, vertical = 10.dp)
             ) {
                 Icon(
                     imageVector = tab.icon,
                     contentDescription = tab.label,
                     tint = when {
-                        focused -> Color.White
-                        isSelected -> AccentOrange
+                        focused -> BgDark
+                        isSelected -> AccentGold
                         else -> TextSecondary
                     },
                     modifier = Modifier.size(20.dp)
@@ -282,7 +391,8 @@ private fun TvNavigationRail(
                 Text(
                     text = tab.label,
                     color = when {
-                        focused || isSelected -> Color.White
+                        focused -> BgDark
+                        isSelected -> Color.White
                         else -> TextSecondary
                     },
                     fontSize = 14.sp,

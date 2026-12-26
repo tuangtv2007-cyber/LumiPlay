@@ -23,6 +23,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.personal.vsmovtv.BuildConfig
 import com.personal.vsmovtv.data.api.VsmovApi
 import com.personal.vsmovtv.data.model.MovieItem
 import com.personal.vsmovtv.data.model.TaxonomyItem
@@ -162,10 +163,10 @@ fun BrowseScreen(
             }
         } else {
             LazyVerticalGrid(
-                columns = GridCells.Adaptive(minSize = 152.dp),
-                contentPadding = PaddingValues(horizontal = 28.dp, vertical = 12.dp),
-                horizontalArrangement = Arrangement.spacedBy(16.dp),
-                verticalArrangement = Arrangement.spacedBy(20.dp),
+                columns = if (BuildConfig.IS_TV) GridCells.Adaptive(minSize = 152.dp) else GridCells.Fixed(3),
+                contentPadding = PaddingValues(horizontal = if (BuildConfig.IS_TV) 28.dp else 12.dp, vertical = 12.dp),
+                horizontalArrangement = Arrangement.spacedBy(if (BuildConfig.IS_TV) 16.dp else 10.dp),
+                verticalArrangement = Arrangement.spacedBy(if (BuildConfig.IS_TV) 20.dp else 14.dp),
                 modifier = Modifier.fillMaxSize()
             ) {
                 itemsIndexed(movies, key = { _, m -> m.slug }) { index, movie ->

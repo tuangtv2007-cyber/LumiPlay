@@ -49,6 +49,7 @@ import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.hls.HlsMediaSource
 import androidx.media3.ui.PlayerView
+import com.personal.vsmovtv.BuildConfig
 import com.personal.vsmovtv.data.api.StreamResolver
 import com.personal.vsmovtv.data.api.VsmovApi
 import com.personal.vsmovtv.data.local.LocalStore
@@ -232,6 +233,9 @@ fun PlayerScreen(
         modifier = Modifier
             .fillMaxSize()
             .background(Color.Black)
+            .clickable(enabled = !useWebView) {
+                showControls = !showControls
+            }
             .onPreviewKeyEvent { keyEvent ->
                 if (useWebView) return@onPreviewKeyEvent false
                 if (keyEvent.nativeKeyEvent.action == KeyEvent.ACTION_DOWN) {

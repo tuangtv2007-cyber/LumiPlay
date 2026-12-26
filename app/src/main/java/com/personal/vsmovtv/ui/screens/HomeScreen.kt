@@ -31,6 +31,7 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import coil.compose.AsyncImage
+import com.personal.vsmovtv.BuildConfig
 import com.personal.vsmovtv.data.api.CobephimApi
 import com.personal.vsmovtv.data.api.VsmovApi
 import com.personal.vsmovtv.data.local.LocalStore
@@ -308,8 +309,8 @@ private fun CobephimStyleHeroBanner(
         Column(
             modifier = Modifier
                 .align(Alignment.BottomStart)
-                .padding(start = 28.dp, bottom = 26.dp, end = 28.dp)
-                .fillMaxWidth(0.56f)
+                .padding(start = if (BuildConfig.IS_TV) 28.dp else 16.dp, bottom = 22.dp, end = if (BuildConfig.IS_TV) 28.dp else 16.dp)
+                .fillMaxWidth(if (BuildConfig.IS_TV) 0.56f else 1f)
         ) {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 val isCobephim = movie.source == "cobephim"
@@ -423,8 +424,8 @@ private fun CobephimStyleHeroBanner(
             }
         }
 
-        // Cobephim-style bottom-right thumbnail switcher
-        LazyRow(
+        // Cobephim-style bottom-right thumbnail switcher (TV only so it doesn't crowd mobile portrait)
+        if (BuildConfig.IS_TV) LazyRow(
             modifier = Modifier
                 .align(Alignment.BottomEnd)
                 .padding(end = 28.dp, bottom = 26.dp),
