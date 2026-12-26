@@ -2,6 +2,8 @@ package com.personal.vsmovtv.ui.screens
 
 import android.annotation.SuppressLint
 import android.app.Activity
+import android.content.Context
+import android.media.AudioManager
 import android.net.Uri
 import android.view.KeyEvent
 import android.view.ViewGroup
@@ -19,6 +21,8 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.focusable
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
@@ -39,6 +43,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -103,6 +108,32 @@ fun PlayerScreen(
     var sliderDragPosMs by remember { mutableLongStateOf(0L) }
     var subtitlesEnabled by remember { mutableStateOf(true) }
     var resizeMode by remember { mutableIntStateOf(AspectRatioFrameLayout.RESIZE_MODE_FIT) }
+    var cinemaMode by remember { mutableStateOf(false) }
+    var playbackSpeed by remember { mutableFloatStateOf(1.0f) }
+
+    // Gesture HUD state (double-tap seek, brightness, volume)
+    var seekFeedbackText by remember { mutableStateOf<String?>(null) }
+    var gestureHudText by remember { mutableStateOf<String?>(null) }
+    val audioManager = remember { context.getSystemService(Context.AUDIO_SERVICE) as AudioManager }
+    var currentBrightness by remember {
+        mutableFloatStateOf(
+            activity?.window?.attributes?.screenBrightness?.takeIf { it in 0.05f..1f } ?: 0.65f
+        )
+    }
+
+    LaunchedEffect(seekFeedbackText) {
+        if (seekFeedbackText != null) {
+            delay(750L)
+            seekFeedbackText = null
+        }
+    }
+
+    LaunchedEffect(gestureHudText) {
+        if (gestureHudText != null) {
+            delay(900L)
+            gestureHudText = null
+        }
+    }
 
     val playPauseFocus = remember { FocusRequester() }
 
@@ -259,8 +290,57 @@ fun PlayerScreen(
         modifier = Modifier
             .fillMaxSize()
             .background(Color.Black)
-            .clickable(enabled = !useWebView) {
-                showControls = !showControls
+            .pointerInput(useWebView) {
+                if (useWebView) return@pointerInput
+                detectTapGestures(
+                    onTap = { showControls = !showControls },
+                    onDoubleTap = { offset ->
+                        val isLeft = offset.x < size.width / 2f
+                        if (isLeft) {
+                            val target = (exoPlayer.currentPosition - 10_000L).coerceAtLeast(0L)
+                            exoPlayer.seekTo(target)
+                            seekFeedbackText = "« -10s"
+                        } else {
+                            val maxDur = exoPlayer.duration.coerceAtLeast(0L)
+                            val target = exoPlayer.currentPosition + 10_000L
+                            exoPlayer.seekTo(if (maxDur > 0) target.coerceAtMost(maxDur) else target)
+                            seekFeedbackText = "+10s »"
+                        }
+                    }
+                )
+            }
+            .pointerInput(useWebView) {
+                if (useWebView) return@pointerInput
+                var isLeftSide = true
+                detectVerticalDragGestures(
+                    onDragStart = { startOffset ->
+                        isLeftSide = startOffset.x < size.width / 2f
+                    },
+                    onVerticalDrag = { _, dragAmount ->
+                        val delta = -dragAmount / (size.height.coerceAtLeast(1) * 0.7f)
+                        if (isLeftSide) {
+                            // Adjust screen brightness
+                            currentBrightness = (currentBrightness + delta).coerceIn(0.05f, 1f)
+                            activity?.window?.let { win ->
+                                val lp = win.attributes
+                                lp.screenBrightness = currentBrightness
+                                win.attributes = lp
+                            }
+                            gestureHudText = "Độ sáng: ${(currentBrightness * 100).toInt()}%"
+                        } else {
+                            // Adjust media volume
+                            val maxVol = audioManager.getStreamMaxVolume(AudioManager.STREAM_MUSIC).coerceAtLeast(1)
+                            val curVol = audioManager.getStreamVolume(AudioManager.STREAM_MUSIC)
+                            if (delta > 0.03f && curVol < maxVol) {
+                                audioManager.setStreamVolume(AudioManager.STREAM_MUSIC, curVol + 1, 0)
+                            } else if (delta < -0.03f && curVol > 0) {
+                                audioManager.setStreamVolume(AudioManager.STREAM_MUSIC, curVol - 1, 0)
+                            }
+                            val newPct = (audioManager.getStreamVolume(AudioManager.STREAM_MUSIC) * 100) / maxVol
+                            gestureHudText = "Âm lượng: $newPct%"
+                        }
+                    }
+                )
             }
             .onPreviewKeyEvent { keyEvent ->
                 if (useWebView) return@onPreviewKeyEvent false
@@ -352,6 +432,51 @@ fun PlayerScreen(
                     Spacer(modifier = Modifier.height(10.dp))
                     Text("Đang tải luồng phim...", color = Color.White, fontSize = 13.sp)
                 }
+            }
+        }
+
+        // Cinema Mode subtle theater vignette overlay
+        if (cinemaMode && !useWebView) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(
+                        Brush.radialGradient(
+                            colors = listOf(Color.Transparent, Color.Black.copy(alpha = 0.55f)),
+                            radius = 1200f
+                        )
+                    )
+            )
+        }
+
+        // Double-tap seek feedback pill
+        seekFeedbackText?.let { text ->
+            val isLeft = text.startsWith("«")
+            Box(
+                modifier = Modifier
+                    .align(if (isLeft) Alignment.CenterStart else Alignment.CenterEnd)
+                    .padding(horizontal = 48.dp)
+                    .clip(RoundedCornerShape(24.dp))
+                    .background(Color.Black.copy(alpha = 0.72f))
+                    .border(1.dp, AccentGold.copy(alpha = 0.7f), RoundedCornerShape(24.dp))
+                    .padding(horizontal = 18.dp, vertical = 10.dp)
+            ) {
+                Text(text = text, color = AccentGold, fontSize = 16.sp, fontWeight = FontWeight.ExtraBold)
+            }
+        }
+
+        // Brightness / Volume swipe HUD pill
+        gestureHudText?.let { text ->
+            Box(
+                modifier = Modifier
+                    .align(Alignment.TopCenter)
+                    .padding(top = 24.dp)
+                    .clip(RoundedCornerShape(20.dp))
+                    .background(Color.Black.copy(alpha = 0.75f))
+                    .border(1.dp, Color.White.copy(alpha = 0.2f), RoundedCornerShape(20.dp))
+                    .padding(horizontal = 16.dp, vertical = 8.dp)
+            ) {
+                Text(text = text, color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
             }
         }
 
@@ -537,6 +662,36 @@ fun PlayerScreen(
                                     AspectRatioFrameLayout.RESIZE_MODE_ZOOM -> AspectRatioFrameLayout.RESIZE_MODE_FILL
                                     else -> AspectRatioFrameLayout.RESIZE_MODE_FIT
                                 }
+                            }
+                        )
+                        CompactPlayerPill(
+                            icon = Icons.Default.Theaters,
+                            label = if (cinemaMode) "Rạp phim: Bật" else "Rạp phim",
+                            onClick = {
+                                cinemaMode = !cinemaMode
+                                if (cinemaMode) {
+                                    currentBrightness = 0.45f
+                                    activity?.window?.let { win ->
+                                        val lp = win.attributes
+                                        lp.screenBrightness = currentBrightness
+                                        win.attributes = lp
+                                    }
+                                    showControls = false
+                                }
+                            }
+                        )
+                        CompactPlayerPill(
+                            icon = Icons.Default.Speed,
+                            label = "${playbackSpeed}x",
+                            onClick = {
+                                playbackSpeed = when (playbackSpeed) {
+                                    0.75f -> 1.0f
+                                    1.0f -> 1.25f
+                                    1.25f -> 1.5f
+                                    1.5f -> 2.0f
+                                    else -> 0.75f
+                                }
+                                exoPlayer.setPlaybackSpeed(playbackSpeed)
                             }
                         )
                         if (resolvedStream?.embedUrl?.isNotBlank() == true) {

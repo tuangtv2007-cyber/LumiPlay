@@ -12,9 +12,9 @@ android {
         applicationId = "com.personal.vsmov"
         minSdk = 21
         targetSdk = 34
-        versionCode = 7
-        versionName = "4.0.0"
-        resValue("string", "app_name", "VSMov")
+        versionCode = 8
+        versionName = "5.0.0"
+        resValue("string", "app_name", "LumiPlay")
     }
 
     buildTypes {

@@ -98,8 +98,14 @@ fun VSMovTvApp(localStore: LocalStore) {
     val scope = rememberCoroutineScope()
     val isTv = LocalIsTv.current
     val activity = LocalContext.current as? Activity
+    var showIntro by remember { mutableStateOf(true) }
     var currentTab by remember { mutableStateOf(NavTab.HOME) }
     var currentScreen by remember { mutableStateOf<AppScreen>(AppScreen.Main(NavTab.HOME)) }
+
+    if (showIntro) {
+        IntroScreen(onFinished = { showIntro = false })
+        return
+    }
 
     // On Mobile, lock landscape while playing video, restore sensor when leaving player
     LaunchedEffect(currentScreen) {
@@ -370,7 +376,7 @@ private fun TvNavigationRail(
             if (!compact) {
                 Spacer(modifier = Modifier.width(8.dp))
                 Text(
-                    text = "VSMOV TV",
+                    text = "LUMIPLAY",
                     color = TextPrimary,
                     fontSize = 17.sp,
                     fontWeight = FontWeight.ExtraBold,
