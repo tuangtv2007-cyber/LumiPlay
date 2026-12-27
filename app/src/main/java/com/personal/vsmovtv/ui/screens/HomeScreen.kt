@@ -522,7 +522,6 @@ private fun CobephimStyleHeroBanner(
                             RoundedCornerShape(20.dp)
                         )
                         .onFocusChanged { watchFocused = it.isFocused }
-                        .focusable()
                         .clickable { onWatchClick(movie) }
                         .padding(
                             horizontal = if (isTv) 20.dp else 14.dp,
@@ -555,7 +554,6 @@ private fun CobephimStyleHeroBanner(
                             RoundedCornerShape(20.dp)
                         )
                         .onFocusChanged { refreshFocused = it.isFocused }
-                        .focusable()
                         .clickable { onRefresh() }
                         .padding(
                             horizontal = if (isTv) 16.dp else 12.dp,
@@ -612,7 +610,6 @@ private fun CobephimStyleHeroBanner(
                     .background(if (leftFocused) AccentGold else Color.Black.copy(alpha = 0.48f))
                     .border(1.dp, if (leftFocused) Color.White else Color.White.copy(alpha = 0.25f), CircleShape)
                     .onFocusChanged { leftFocused = it.isFocused }
-                    .focusable()
                     .clickable { onSelectIndex((selectedIndex - 1 + movies.size) % movies.size) }
             ) {
                 Icon(
@@ -633,7 +630,6 @@ private fun CobephimStyleHeroBanner(
                     .background(if (rightFocused) AccentGold else Color.Black.copy(alpha = 0.48f))
                     .border(1.dp, if (rightFocused) Color.White else Color.White.copy(alpha = 0.25f), CircleShape)
                     .onFocusChanged { rightFocused = it.isFocused }
-                    .focusable()
                     .clickable { onSelectIndex((selectedIndex + 1) % movies.size) }
             ) {
                 Icon(
@@ -645,20 +641,21 @@ private fun CobephimStyleHeroBanner(
             }
         }
 
-        // TV bottom-right thumbnail switcher
+        // TV bottom-right thumbnail switcher (constrained width so it NEVER overlaps Xem Ngay button)
         if (isTv) LazyRow(
             modifier = Modifier
                 .align(Alignment.BottomEnd)
-                .padding(end = 28.dp, bottom = 22.dp),
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                .padding(end = 24.dp, bottom = 22.dp)
+                .widthIn(max = 310.dp),
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
         ) {
-            itemsIndexed(movies) { idx, item ->
+            itemsIndexed(movies.take(5)) { idx, item ->
                 var thumbFocused by remember { mutableStateOf(false) }
                 val isSelected = idx == selectedIndex
                 Box(
                     modifier = Modifier
-                        .width(70.dp)
-                        .height(42.dp)
+                        .width(56.dp)
+                        .height(34.dp)
                         .clip(RoundedCornerShape(6.dp))
                         .border(
                             BorderStroke(

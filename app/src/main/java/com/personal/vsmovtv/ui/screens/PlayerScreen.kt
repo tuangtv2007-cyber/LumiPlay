@@ -800,11 +800,48 @@ fun PlayerScreen(
                     val displayPos = if (isDraggingSlider) sliderDragPosMs else currentPosMs
                     val maxDur = durationMs.coerceAtLeast(1L)
 
+                    var sliderFocused by remember { mutableStateOf(false) }
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
-                        modifier = Modifier.fillMaxWidth()
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(if (sliderFocused) Color.White.copy(alpha = 0.12f) else Color.Transparent)
+                            .border(
+                                width = if (sliderFocused) 1.5.dp else 0.dp,
+                                color = if (sliderFocused) AccentGold else Color.Transparent,
+                                shape = RoundedCornerShape(10.dp)
+                            )
+                            .onFocusChanged { sliderFocused = it.isFocused }
+                            .focusable()
+                            .onPreviewKeyEvent { keyEvent ->
+                                if (keyEvent.nativeKeyEvent.action == KeyEvent.ACTION_DOWN) {
+                                    when (keyEvent.nativeKeyEvent.keyCode) {
+                                        KeyEvent.KEYCODE_DPAD_LEFT, KeyEvent.KEYCODE_MEDIA_REWIND -> {
+                                            val target = (exoPlayer.currentPosition - 10_000L).coerceAtLeast(0L)
+                                            exoPlayer.seekTo(target)
+                                            currentPosMs = target
+                                            seekFeedbackText = "« -10s (${formatTime(target)})"
+                                            return@onPreviewKeyEvent true
+                                        }
+                                        KeyEvent.KEYCODE_DPAD_RIGHT, KeyEvent.KEYCODE_MEDIA_FAST_FORWARD -> {
+                                            val target = (exoPlayer.currentPosition + 10_000L).coerceAtMost(maxDur)
+                                            exoPlayer.seekTo(target)
+                                            currentPosMs = target
+                                            seekFeedbackText = "+10s » (${formatTime(target)})"
+                                            return@onPreviewKeyEvent true
+                                        }
+                                        KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER -> {
+                                            if (exoPlayer.isPlaying) exoPlayer.pause() else exoPlayer.play()
+                                            return@onPreviewKeyEvent true
+                                        }
+                                    }
+                                }
+                                false
+                            }
+                            .padding(horizontal = 6.dp, vertical = 2.dp)
                     ) {
-                        Text(formatTime(displayPos), color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Medium)
+                        Text(formatTime(displayPos), color = if (sliderFocused) AccentGold else Color.White, fontSize = 12.sp, fontWeight = FontWeight.Medium)
                         Spacer(modifier = Modifier.width(8.dp))
                         Slider(
                             value = (displayPos.toFloat() / maxDur.toFloat()).coerceIn(0f, 1f),
@@ -818,7 +855,7 @@ fun PlayerScreen(
                                 isDraggingSlider = false
                             },
                             colors = SliderDefaults.colors(
-                                thumbColor = AccentGold,
+                                thumbColor = if (sliderFocused) Color.White else AccentGold,
                                 activeTrackColor = AccentGold,
                                 inactiveTrackColor = Color.White.copy(alpha = 0.28f)
                             ),
