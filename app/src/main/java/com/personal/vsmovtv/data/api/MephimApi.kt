@@ -73,18 +73,20 @@ object MephimApi {
             }
             if (html.isBlank()) return@withContext emptyList()
 
-            // Extract unique movie links /phim/{slug} with titles
-            val slugRegex = Regex("""href="/phim/([a-z0-9-]+)"[^>]*>([^<]{2,120})<""")
+            // Match both <a href="/phim/slug"> and JSON "/phim/slug" paths
+            val slugRegex = Regex("""/phim/([a-z0-9-]+)""")
             val seen = HashSet<String>()
             val results = mutableListOf<MovieItem>()
 
             for (m in slugRegex.findAll(html)) {
                 val slug = m.groupValues[1]
-                val rawTitle = m.groupValues[2].trim()
-                if (slug.isBlank() || rawTitle.isBlank() || !seen.add(slug)) continue
+                if (slug.isBlank() || slug.length < 3 || !seen.add(slug)) continue
+                val displayTitle = slug.split("-").joinToString(" ") { part ->
+                    part.replaceFirstChar { it.uppercase() }
+                }
                 results.add(
                     MovieItem(
-                        name = rawTitle,
+                        name = displayTitle,
                         originName = "MePhim",
                         slug = slug,
                         posterUrl = "https://cdn.phimsrv.com/$slug/poster_300.webp",

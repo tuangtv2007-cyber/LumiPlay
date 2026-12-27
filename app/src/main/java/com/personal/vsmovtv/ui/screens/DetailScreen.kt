@@ -138,7 +138,12 @@ fun DetailScreen(
                     }
                 }
                 if (mephimServers.isEmpty()) {
-                    val found = runCatching { MephimApi.searchMovies(searchKey).firstOrNull() }.getOrNull()
+                    val originKey = detail?.originName?.substringBefore("(")?.trim().orEmpty()
+                    val found = runCatching {
+                        MephimApi.searchMovies(searchKey).firstOrNull()
+                            ?: originKey.takeIf { it.isNotBlank() }?.let { MephimApi.searchMovies(it).firstOrNull() }
+                            ?: originKey.substringAfter(":").trim().takeIf { it.length >= 4 }?.let { MephimApi.searchMovies(it).firstOrNull() }
+                    }.getOrNull()
                     if (found != null) {
                         val (_, meEps) = runCatching { MephimApi.fetchDetailAndEpisodes(found.slug) }.getOrDefault(null to emptyList())
                         if (meEps.isNotEmpty()) mephimServers = meEps
