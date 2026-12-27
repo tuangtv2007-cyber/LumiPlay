@@ -54,7 +54,6 @@ fun MoviePosterCard(
             )
             .scale(scale)
             .onFocusChanged { isFocused = it.isFocused }
-            .focusable()
             .clickable { onClick() }
     ) {
         Box(
@@ -76,8 +75,9 @@ fun MoviePosterCard(
             val posterReq = remember(posterUrl) {
                 ImageRequest.Builder(ctx)
                     .data(posterUrl)
-                    .size(300, 450)
-                    .crossfade(150)
+                    .size(240, 360)
+                    .crossfade(false)
+                    .allowHardware(true)
                     .build()
             }
             AsyncImage(
@@ -182,7 +182,6 @@ fun ContinueWatchingCard(
             .width(if (isTv) 240.dp else 184.dp)
             .scale(scale)
             .onFocusChanged { isFocused = it.isFocused }
-            .focusable()
             .clickable { onClick() }
     ) {
         Box(
