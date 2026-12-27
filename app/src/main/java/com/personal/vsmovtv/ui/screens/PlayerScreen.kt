@@ -745,12 +745,12 @@ fun PlayerScreen(
                             val emb = ep.linkEmbed.orEmpty()
                             val m3 = ep.linkM3u8.orEmpty()
                             val srcLabel = when {
-                                emb.contains("motphim", ignoreCase = true) -> "MotPhim"
-                                emb.contains("cobephim", ignoreCase = true) -> "Cobephim"
-                                emb.contains("mephim", ignoreCase = true) -> "MePhim"
-                                svName.contains("NguonC", ignoreCase = true) || emb.contains("streamc", ignoreCase = true) -> "NguonC"
-                                m3.contains("phim", ignoreCase = true) || emb.contains("phimapi", ignoreCase = true) -> "CineStream"
-                                else -> "VSMOV"
+                                emb.contains("motphim", ignoreCase = true) -> "N4"
+                                emb.contains("cobephim", ignoreCase = true) -> "N5"
+                                emb.contains("mephim", ignoreCase = true) -> "N6"
+                                svName.contains("NguonC", ignoreCase = true) || emb.contains("streamc", ignoreCase = true) -> "N3"
+                                m3.contains("phim", ignoreCase = true) || emb.contains("phimapi", ignoreCase = true) -> "N2"
+                                else -> "N1"
                             }
                             Text(
                                 text = "Tập ${ep.name}  •  $svName  •  $srcLabel",

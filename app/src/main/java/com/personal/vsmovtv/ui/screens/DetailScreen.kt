@@ -550,7 +550,7 @@ fun DetailScreen(
                         if (vsmovServers.isNotEmpty()) {
                             item {
                                 FilterChipItem(
-                                    label = "VSMOV (${vsmovServers.size})",
+                                    label = "N1 (${vsmovServers.size})",
                                     selected = activeSource == "vsmov",
                                     onClick = {
                                         activeSource = "vsmov"
@@ -563,7 +563,7 @@ fun DetailScreen(
                         if (phimapiServers.isNotEmpty()) {
                             item {
                                 FilterChipItem(
-                                    label = "CineStream (${phimapiServers.size})",
+                                    label = "N2 (${phimapiServers.size})",
                                     selected = activeSource == "phimapi",
                                     onClick = {
                                         activeSource = "phimapi"
@@ -576,7 +576,7 @@ fun DetailScreen(
                         if (nguoncServers.isNotEmpty()) {
                             item {
                                 FilterChipItem(
-                                    label = "NguonC (${nguoncServers.size})",
+                                    label = "N3 (${nguoncServers.size})",
                                     selected = activeSource == "nguonc",
                                     onClick = {
                                         activeSource = "nguonc"
@@ -589,7 +589,7 @@ fun DetailScreen(
                         if (motphimServers.isNotEmpty()) {
                             item {
                                 FilterChipItem(
-                                    label = "MotPhim (${motphimServers.size})",
+                                    label = "N4 (${motphimServers.size})",
                                     selected = activeSource == "motphim",
                                     onClick = {
                                         activeSource = "motphim"
@@ -602,7 +602,7 @@ fun DetailScreen(
                         if (cobephimServers.isNotEmpty()) {
                             item {
                                 FilterChipItem(
-                                    label = "Cobephim (${cobephimServers.size})",
+                                    label = "N5 (${cobephimServers.size})",
                                     selected = activeSource == "cobephim",
                                     onClick = {
                                         activeSource = "cobephim"
@@ -615,7 +615,7 @@ fun DetailScreen(
                         if (mephimServers.isNotEmpty()) {
                             item {
                                 FilterChipItem(
-                                    label = "MePhim (${mephimServers.size})",
+                                    label = "N6 (${mephimServers.size})",
                                     selected = activeSource == "mephim",
                                     onClick = {
                                         activeSource = "mephim"

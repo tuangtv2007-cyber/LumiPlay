@@ -477,6 +477,25 @@ private fun ApiSourceListRow(
             Spacer(modifier = Modifier.width(10.dp))
             Column(modifier = Modifier.weight(1f)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
+                    val codeLabel = when (source.type) {
+                        "vsmov" -> "N1"
+                        "kkphim" -> "N2"
+                        "nguonc" -> "N3"
+                        "motphim" -> "N4"
+                        "cobephim" -> "N5"
+                        "mephim" -> "N6"
+                        else -> "N+"
+                    }
+                    Box(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(5.dp))
+                            .background(AccentGold.copy(alpha = 0.16f))
+                            .border(1.dp, AccentGold.copy(alpha = 0.4f), RoundedCornerShape(5.dp))
+                            .padding(horizontal = 5.dp, vertical = 1.dp)
+                    ) {
+                        Text(text = codeLabel, color = AccentGold, fontSize = 10.sp, fontWeight = FontWeight.ExtraBold)
+                    }
+                    Spacer(modifier = Modifier.width(6.dp))
                     Text(
                         text = source.name,
                         color = if (source.enabled) TextPrimary else TextSecondary,
