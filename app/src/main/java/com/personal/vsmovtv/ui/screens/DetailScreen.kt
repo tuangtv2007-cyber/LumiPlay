@@ -117,35 +117,72 @@ fun DetailScreen(
                 }
             }
 
-            // Clean title for cross-source matching (strip "Phim ", "Xem phim ", "(...)", "Full...", "Tập...")
+            // Clean title & slug for cross-source matching (try direct slug FIRST, then title / originName search)
             val rawName = detail?.name.orEmpty()
             val searchKey = rawName
                 .replace(Regex("^(Xem\\s+phim|Phim)\\s+", RegexOption.IGNORE_CASE), "")
                 .substringBefore("(")
+                .replace(":", " ")
                 .replace(Regex("\\s+(Full|Tập\\s+\\d+|Vietsub|Thuyết\\s+Minh|CAM|HD).*$", RegexOption.IGNORE_CASE), "")
+                .replace(Regex("\\s+"), " ")
                 .trim()
+            val originKey = detail?.originName?.substringBefore("(")?.replace(":", " ")?.trim().orEmpty()
+            val targetSlug = detail?.slug?.ifBlank { slug } ?: slug
 
-            if (searchKey.isNotBlank()) {
+            if (searchKey.isNotBlank() || targetSlug.isNotBlank()) {
                 if (vsmovServers.isEmpty()) {
-                    val found = runCatching { VsmovApi.instance.searchMovies(searchKey, 1).items.firstOrNull() }.getOrNull()
-                    if (found != null) {
-                        val vsDetail = runCatching { VsmovApi.instance.getMovieDetail(found.slug) }.getOrNull()
-                        if (vsDetail != null && vsDetail.episodes.isNotEmpty()) {
-                            vsmovServers = vsDetail.episodes
-                            // Upgrade to VSMOV rich metadata (clean title, year, genres, synopsis) & prefer native ExoPlayer
-                            if (vsDetail.movie != null) {
-                                detail = vsDetail.movie
-                            }
-                            activeSource = "vsmov"
-                            servers = vsDetail.episodes
-                        }
+                    val direct = runCatching { VsmovApi.instance.getMovieDetail(targetSlug) }.getOrNull()
+                    val vsDetail = if (direct != null && direct.episodes.isNotEmpty()) direct else {
+                        val found = runCatching { VsmovApi.instance.searchMovies(searchKey, 1).items.firstOrNull() }.getOrNull()
+                        if (found != null) runCatching { VsmovApi.instance.getMovieDetail(found.slug) }.getOrNull() else null
+                    }
+                    if (vsDetail != null && vsDetail.episodes.isNotEmpty()) {
+                        vsmovServers = vsDetail.episodes
+                        if (vsDetail.movie != null) detail = vsDetail.movie
+                        activeSource = "vsmov"
+                        servers = vsDetail.episodes
                     }
                 }
                 if (phimapiServers.isEmpty()) {
-                    val found = runCatching { PhimApi.searchMovies(searchKey, 5).firstOrNull() }.getOrNull()
-                    if (found != null) {
-                        val (_, phimEps) = runCatching { PhimApi.fetchDetailAndEpisodes(found.slug) }.getOrDefault(null to emptyList())
-                        if (phimEps.isNotEmpty()) phimapiServers = phimEps
+                    val (_, directEps) = runCatching { PhimApi.fetchDetailAndEpisodes(targetSlug) }.getOrDefault(null to emptyList())
+                    if (directEps.isNotEmpty()) {
+                        phimapiServers = directEps
+                    } else {
+                        val found = runCatching {
+                            PhimApi.searchMovies(searchKey, 5).firstOrNull()
+                                ?: originKey.takeIf { it.isNotBlank() }?.let { PhimApi.searchMovies(it, 5).firstOrNull() }
+                        }.getOrNull()
+                        if (found != null) {
+                            val (_, phimEps) = runCatching { PhimApi.fetchDetailAndEpisodes(found.slug) }.getOrDefault(null to emptyList())
+                            if (phimEps.isNotEmpty()) phimapiServers = phimEps
+                        }
+                    }
+                }
+                if (nguoncServers.isEmpty()) {
+                    val (_, directEps) = runCatching { NguoncApi.fetchDetailAndEpisodes(targetSlug) }.getOrDefault(null to emptyList())
+                    if (directEps.isNotEmpty()) {
+                        nguoncServers = directEps
+                    } else {
+                        val found = runCatching {
+                            NguoncApi.searchMovies(searchKey).firstOrNull()
+                                ?: originKey.takeIf { it.isNotBlank() }?.let { NguoncApi.searchMovies(it).firstOrNull() }
+                        }.getOrNull()
+                        if (found != null) {
+                            val (_, ncEps) = runCatching { NguoncApi.fetchDetailAndEpisodes(found.slug) }.getOrDefault(null to emptyList())
+                            if (ncEps.isNotEmpty()) nguoncServers = ncEps
+                        }
+                    }
+                }
+                if (motphimServers.isEmpty()) {
+                    val (_, directEps) = runCatching { MotphimApi.fetchDetailAndEpisodes(targetSlug) }.getOrDefault(null to emptyList())
+                    if (directEps.isNotEmpty()) {
+                        motphimServers = directEps
+                    } else {
+                        val found = runCatching { MotphimApi.searchMovies(searchKey).firstOrNull() }.getOrNull()
+                        if (found != null) {
+                            val (_, mpEps) = runCatching { MotphimApi.fetchDetailAndEpisodes(found.slug) }.getOrDefault(null to emptyList())
+                            if (mpEps.isNotEmpty()) motphimServers = mpEps
+                        }
                     }
                 }
                 if (cobephimServers.isEmpty()) {
@@ -156,7 +193,6 @@ fun DetailScreen(
                     }
                 }
                 if (mephimServers.isEmpty()) {
-                    val originKey = detail?.originName?.substringBefore("(")?.trim().orEmpty()
                     val found = runCatching {
                         MephimApi.searchMovies(searchKey).firstOrNull()
                             ?: originKey.takeIf { it.isNotBlank() }?.let { MephimApi.searchMovies(it).firstOrNull() }
@@ -165,20 +201,6 @@ fun DetailScreen(
                     if (found != null) {
                         val (_, meEps) = runCatching { MephimApi.fetchDetailAndEpisodes(found.slug) }.getOrDefault(null to emptyList())
                         if (meEps.isNotEmpty()) mephimServers = meEps
-                    }
-                }
-                if (motphimServers.isEmpty()) {
-                    val found = runCatching { MotphimApi.searchMovies(searchKey).firstOrNull() }.getOrNull()
-                    if (found != null) {
-                        val (_, mpEps) = runCatching { MotphimApi.fetchDetailAndEpisodes(found.slug) }.getOrDefault(null to emptyList())
-                        if (mpEps.isNotEmpty()) motphimServers = mpEps
-                    }
-                }
-                if (nguoncServers.isEmpty()) {
-                    val found = runCatching { NguoncApi.searchMovies(searchKey).firstOrNull() }.getOrNull()
-                    if (found != null) {
-                        val (_, ncEps) = runCatching { NguoncApi.fetchDetailAndEpisodes(found.slug) }.getOrDefault(null to emptyList())
-                        if (ncEps.isNotEmpty()) nguoncServers = ncEps
                     }
                 }
             }
