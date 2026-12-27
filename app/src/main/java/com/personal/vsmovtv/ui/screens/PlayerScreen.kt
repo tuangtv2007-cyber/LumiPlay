@@ -121,6 +121,7 @@ fun PlayerScreen(
     var subtitlesEnabled by remember { mutableStateOf(true) }
     var selectedSubIndex by remember { mutableIntStateOf(0) } // -1 = Off, 0..N = track index
     var subtitleColorIndex by remember { mutableIntStateOf(0) } // 0=White, 1=Gold, 2=Cyan
+    var subtitleSizeIndex by remember { mutableIntStateOf(1) } // 0=Nhỏ, 1=Vừa, 2=Lớn, 3=Rất lớn
     var showSubtitleBg by remember { mutableStateOf(true) }
     var showSettingsMenu by remember { mutableStateOf(false) }
     var resizeMode by remember { mutableIntStateOf(AspectRatioFrameLayout.RESIZE_MODE_FIT) }
@@ -574,11 +575,26 @@ fun PlayerScreen(
                             }
                         )
                 ) {
+                    val subFontSp = if (isTv) {
+                        when (subtitleSizeIndex) {
+                            0 -> 17.sp
+                            2 -> 24.sp
+                            3 -> 28.sp
+                            else -> 20.sp
+                        }
+                    } else {
+                        when (subtitleSizeIndex) {
+                            0 -> 12.sp
+                            2 -> 18.sp
+                            3 -> 22.sp
+                            else -> 15.sp
+                        }
+                    }
                     Text(
                         text = activeCue,
                         color = subColor,
-                        fontSize = if (isTv) 20.sp else 15.sp,
-                        lineHeight = if (isTv) 26.sp else 20.sp,
+                        fontSize = subFontSp,
+                        lineHeight = (subFontSp.value + 5f).sp,
                         fontWeight = FontWeight.SemiBold,
                         textAlign = androidx.compose.ui.text.style.TextAlign.Center,
                         style = androidx.compose.ui.text.TextStyle(
@@ -894,6 +910,16 @@ fun PlayerScreen(
                                 else -> "Trắng"
                             },
                             onClick = { subtitleColorIndex = (subtitleColorIndex + 1) % 3 }
+                        )
+                        PlayerSettingRow(
+                            label = "Cỡ chữ phụ đề",
+                            value = when (subtitleSizeIndex) {
+                                0 -> "Nhỏ"
+                                2 -> "Lớn"
+                                3 -> "Rất lớn"
+                                else -> "Vừa"
+                            },
+                            onClick = { subtitleSizeIndex = (subtitleSizeIndex + 1) % 4 }
                         )
                         PlayerSettingRow(
                             label = "Tốc độ phát",
