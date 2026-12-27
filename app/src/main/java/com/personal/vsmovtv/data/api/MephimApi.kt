@@ -22,6 +22,42 @@ object MephimApi {
         }
     }
 
+    suspend fun fetchHomepageLatest(): List<MovieItem> = withContext(Dispatchers.IO) {
+        try {
+            val req = Request.Builder()
+                .url(WEB_BASE_URL)
+                .header("User-Agent", VsmovApi.USER_AGENT)
+                .build()
+            val html = VsmovApi.okHttpClient.newCall(req).execute().use { resp ->
+                if (!resp.isSuccessful) "" else resp.body?.string().orEmpty()
+            }
+            if (html.isBlank()) return@withContext emptyList()
+            val slugRegex = Regex("""href="/phim/([a-z0-9-]+)"[^>]*>([^<]{2,120})<""")
+            val seen = HashSet<String>()
+            val results = mutableListOf<MovieItem>()
+            for (m in slugRegex.findAll(html)) {
+                val slug = m.groupValues[1]
+                val rawTitle = m.groupValues[2].trim()
+                if (slug.isBlank() || rawTitle.isBlank() || !seen.add(slug)) continue
+                results.add(
+                    MovieItem(
+                        name = rawTitle,
+                        originName = "",
+                        slug = slug,
+                        posterUrl = "https://cdn.phimsrv.com/$slug/poster_300.webp",
+                        thumbUrl = "https://cdn.phimsrv.com/$slug/thumb_original.webp",
+                        quality = "HD",
+                        source = "mephim"
+                    )
+                )
+                if (results.size >= 16) break
+            }
+            results
+        } catch (_: Exception) {
+            emptyList()
+        }
+    }
+
     suspend fun searchMovies(query: String): List<MovieItem> = withContext(Dispatchers.IO) {
         try {
             val encoded = URLEncoder.encode(query.trim(), "UTF-8")

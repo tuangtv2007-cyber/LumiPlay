@@ -42,6 +42,7 @@ import okhttp3.Request
 fun SettingsScreen(localStore: LocalStore) {
     val scope = rememberCoroutineScope()
     val apiSources by localStore.apiSources.collectAsState()
+    val lastSyncTime by localStore.lastSyncTime.collectAsState()
     var statusMap by remember { mutableStateOf<Map<String, Boolean?>>(emptyMap()) }
     var expandedId by remember { mutableStateOf<String?>(null) }
     var showAddForm by remember { mutableStateOf(false) }
@@ -80,6 +81,7 @@ fun SettingsScreen(localStore: LocalStore) {
                 results[src.id] = if (src.enabled) pingSource(src) else null
             }
             statusMap = results
+            localStore.markSyncedNow()
             localStore.triggerManualRefresh()
             globalMsg = "Đã đồng bộ & cập nhật phim mới từ tất cả nguồn!"
             isSyncing = false
@@ -133,6 +135,14 @@ fun SettingsScreen(localStore: LocalStore) {
                     isPrimary = false,
                     modifier = Modifier.weight(1f),
                     onClick = { showAddForm = !showAddForm }
+                )
+            }
+
+            if (lastSyncTime.isNotBlank()) {
+                Text(
+                    text = "Tự động đồng bộ mỗi ngày • Lần cập nhật gần nhất: $lastSyncTime",
+                    color = TextSecondary,
+                    fontSize = 11.sp
                 )
             }
 

@@ -36,6 +36,30 @@ class LocalStore(context: Context) {
     private val _manualRefreshToken = MutableStateFlow(0)
     val manualRefreshToken: StateFlow<Int> = _manualRefreshToken.asStateFlow()
 
+    private val _lastSyncTime = MutableStateFlow(prefs.getString(KEY_LAST_SYNC_TEXT, "") ?: "")
+    val lastSyncTime: StateFlow<String> = _lastSyncTime.asStateFlow()
+
+    fun todayDateKey(): String {
+        return java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.getDefault())
+            .format(java.util.Date())
+    }
+
+    fun needsDailySync(): Boolean {
+        val lastDate = prefs.getString(KEY_LAST_SYNC_DATE, "") ?: ""
+        return lastDate != todayDateKey()
+    }
+
+    fun markSyncedNow() {
+        val now = java.util.Date()
+        val dateKey = java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.getDefault()).format(now)
+        val display = java.text.SimpleDateFormat("HH:mm dd/MM/yyyy", java.util.Locale.getDefault()).format(now)
+        _lastSyncTime.value = display
+        prefs.edit()
+            .putString(KEY_LAST_SYNC_DATE, dateKey)
+            .putString(KEY_LAST_SYNC_TEXT, display)
+            .apply()
+    }
+
     fun triggerManualRefresh() {
         _manualRefreshToken.value += 1
     }
@@ -250,6 +274,8 @@ class LocalStore(context: Context) {
         private const val KEY_SEARCHES = "recent_searches"
         private const val KEY_BASE_URL = "api_base_url"
         private const val KEY_API_SOURCES = "api_sources_list"
+        private const val KEY_LAST_SYNC_DATE = "last_sync_date"
+        private const val KEY_LAST_SYNC_TEXT = "last_sync_text"
 
         fun normalizeBaseUrl(raw: String): String {
             var url = raw.trim()
