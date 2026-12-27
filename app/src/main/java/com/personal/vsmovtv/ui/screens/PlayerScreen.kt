@@ -74,6 +74,8 @@ import com.personal.vsmovtv.data.model.ResolvedStream
 import com.personal.vsmovtv.data.model.SubtitleTrack
 import com.personal.vsmovtv.data.model.WatchHistoryItem
 import com.personal.vsmovtv.player.PngStrippingDataSource
+import com.personal.vsmovtv.player.SubtitleCue
+import com.personal.vsmovtv.player.VttParser
 import com.personal.vsmovtv.ui.theme.*
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -111,6 +113,7 @@ fun PlayerScreen(
     var isDraggingSlider by remember { mutableStateOf(false) }
     var sliderDragPosMs by remember { mutableLongStateOf(0L) }
     var availableSubtitles by remember { mutableStateOf<List<SubtitleTrack>>(emptyList()) }
+    var subtitleCues by remember { mutableStateOf<List<SubtitleCue>>(emptyList()) }
     var isFetchingCrossSubs by remember { mutableStateOf(false) }
     var subtitlesEnabled by remember { mutableStateOf(true) }
     var selectedSubIndex by remember { mutableIntStateOf(0) } // -1 = Off, 0..N = track index
@@ -200,33 +203,22 @@ fun PlayerScreen(
                 .createMediaSource(mediaItem)
         }
 
-        val finalSource = if (subtitles.isNotEmpty()) {
-            val subSources = subtitles.mapIndexed { idx, sub ->
-                val mimeType = if (sub.url.contains(".srt", ignoreCase = true)) {
-                    MimeTypes.APPLICATION_SUBRIP
-                } else {
-                    MimeTypes.TEXT_VTT
-                }
-                val subConfig = MediaItem.SubtitleConfiguration.Builder(Uri.parse(sub.url))
-                    .setMimeType(mimeType)
-                    .setLanguage(sub.code)
-                    .setLabel(sub.name)
-                    .setSelectionFlags(if (idx == 0) C.SELECTION_FLAG_DEFAULT else 0)
-                    .build()
-                SingleSampleMediaSource.Factory(dsFactory)
-                    .createMediaSource(subConfig, C.TIME_UNSET)
-            }
-            MergingMediaSource(videoSource, *subSources.toTypedArray())
-        } else {
-            videoSource
-        }
-
-        exoPlayer.setMediaSource(finalSource)
+        exoPlayer.setMediaSource(videoSource)
         exoPlayer.prepare()
         if (seekToMs > 2000L) {
             exoPlayer.seekTo(seekToMs)
         }
         exoPlayer.playWhenReady = autoPlay
+    }
+
+    // Download & parse selected .vtt/.srt subtitle track independently (never crashes ExoPlayer!)
+    LaunchedEffect(availableSubtitles, selectedSubIndex, subtitlesEnabled, resolvedStream) {
+        val stream = resolvedStream
+        if (!subtitlesEnabled || stream == null || selectedSubIndex !in availableSubtitles.indices) {
+            subtitleCues = emptyList()
+            return@LaunchedEffect
+        }
+        subtitleCues = VttParser.fetchAndParse(availableSubtitles[selectedSubIndex].url, stream.referer)
     }
 
     // Resolve stream whenever episode or retry changes (100% Native ExoPlayer, never WebView UI)
@@ -531,6 +523,39 @@ fun PlayerScreen(
                             onClick = { onBack() }
                         )
                     }
+                }
+            }
+        }
+
+        // Native LumiPlay Subtitle Overlay (renders crisp .vtt/.srt cues directly in Compose)
+        if (subtitlesEnabled && subtitleCues.isNotEmpty()) {
+            val activeCue = VttParser.findActiveText(subtitleCues, currentPosMs)
+            if (!activeCue.isNullOrBlank()) {
+                val subColor = when (subtitleColorIndex) {
+                    1 -> AccentGold
+                    2 -> Color(0xFF38BDF8)
+                    else -> Color.White
+                }
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.BottomCenter)
+                        .padding(
+                            bottom = if (showControls) 96.dp else 22.dp,
+                            start = 24.dp,
+                            end = 24.dp
+                        )
+                        .clip(RoundedCornerShape(6.dp))
+                        .background(Color.Black.copy(alpha = 0.68f))
+                        .padding(horizontal = 12.dp, vertical = 5.dp)
+                ) {
+                    Text(
+                        text = activeCue,
+                        color = subColor,
+                        fontSize = if (isTv) 20.sp else 15.sp,
+                        lineHeight = if (isTv) 26.sp else 20.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        textAlign = androidx.compose.ui.text.style.TextAlign.Center
+                    )
                 }
             }
         }
