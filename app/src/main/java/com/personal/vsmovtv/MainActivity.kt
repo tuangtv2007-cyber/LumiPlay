@@ -75,6 +75,7 @@ sealed interface AppScreen {
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        volumeControlStream = android.media.AudioManager.STREAM_MUSIC
         val localStore = LocalStore(applicationContext)
         localStore.applyActiveSourcesToClients()
         val tvMode = isAndroidTv(applicationContext)

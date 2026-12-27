@@ -367,25 +367,35 @@ fun PlayerScreen(
         }
     }
 
-    // Auto-hide controls after 5s when playing & not dragging slider
-    LaunchedEffect(showControls, isPlaying, isDraggingSlider) {
-        if (showControls && isPlaying && !isDraggingSlider) {
+    // Auto-hide controls after 5s when playing & not dragging slider or in popup menus
+    LaunchedEffect(showControls, isPlaying, isDraggingSlider, showSettingsMenu, showEpisodePicker) {
+        if (showControls && isPlaying && !isDraggingSlider && !showSettingsMenu && !showEpisodePicker) {
             delay(5000L)
             showControls = false
         }
     }
 
-    LaunchedEffect(showControls) {
-        if (showControls && isTv) {
+    val rootFocus = remember { FocusRequester() }
+    val firstSettingFocus = remember { FocusRequester() }
+
+    LaunchedEffect(showControls, showSettingsMenu) {
+        if (showSettingsMenu) {
+            delay(80L)
+            runCatching { firstSettingFocus.requestFocus() }
+        } else if (showControls) {
+            delay(80L)
             runCatching { playPauseFocus.requestFocus() }
+        } else {
+            runCatching { rootFocus.requestFocus() }
         }
     }
 
     BackHandler {
-        if (showControls) {
-            showControls = false
-        } else {
-            onBack()
+        when {
+            showSettingsMenu -> showSettingsMenu = false
+            showEpisodePicker -> showEpisodePicker = false
+            showControls -> showControls = false
+            else -> onBack()
         }
     }
 
@@ -393,6 +403,8 @@ fun PlayerScreen(
         modifier = Modifier
             .fillMaxSize()
             .background(Color.Black)
+            .focusRequester(rootFocus)
+            .focusable()
             .pointerInput(Unit) {
                 detectTapGestures(
                     onTap = { showControls = !showControls },
@@ -923,6 +935,7 @@ fun PlayerScreen(
                         PlayerSettingRow(
                             label = "Ngôn ngữ phụ đề",
                             value = langLabel,
+                            modifier = Modifier.focusRequester(firstSettingFocus),
                             onClick = {
                                 if (subs.isNotEmpty()) {
                                     val nextIdx = if (!subtitlesEnabled) 0 else if (selectedSubIndex + 1 < subs.size) selectedSubIndex + 1 else -1
@@ -1149,7 +1162,6 @@ private fun YtIconButton(
                 shape = CircleShape
             )
             .onFocusChanged { focused = it.isFocused }
-            .focusable()
             .clickable { onClick() }
     ) {
         Icon(
@@ -1169,18 +1181,23 @@ private fun YtIconButton(
 private fun PlayerSettingRow(
     label: String,
     value: String,
+    modifier: Modifier = Modifier,
     onClick: () -> Unit
 ) {
     var focused by remember { mutableStateOf(false) }
     Row(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.SpaceBetween,
-        modifier = Modifier
+        modifier = modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(8.dp))
-            .background(if (focused) SurfaceElevated else Color.Transparent)
+            .background(if (focused) AccentGold.copy(alpha = 0.22f) else Color.Transparent)
+            .border(
+                width = if (focused) 1.5.dp else 0.dp,
+                color = if (focused) AccentGold else Color.Transparent,
+                shape = RoundedCornerShape(8.dp)
+            )
             .onFocusChanged { focused = it.isFocused }
-            .focusable()
             .clickable { onClick() }
             .padding(horizontal = 8.dp, vertical = 7.dp)
     ) {
@@ -1219,7 +1236,6 @@ private fun CenterTransportButton(
                 CircleShape
             )
             .onFocusChanged { focused = it.isFocused }
-            .focusable()
             .clickable { onClick() }
     ) {
         Icon(
@@ -1249,7 +1265,6 @@ private fun CompactPlayerPill(
                 RoundedCornerShape(18.dp)
             )
             .onFocusChanged { focused = it.isFocused }
-            .focusable()
             .clickable { onClick() }
             .padding(horizontal = 12.dp, vertical = 7.dp)
     ) {
