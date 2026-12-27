@@ -89,6 +89,7 @@ fun HomeScreen(
     val manualRefreshToken by localStore.manualRefreshToken.collectAsState()
     var sections by remember { mutableStateOf<List<HomeSection>>(emptyList()) }
     var featuredMovies by remember { mutableStateOf<List<MovieItem>>(emptyList()) }
+    var totalMoviesCount by remember { mutableIntStateOf(0) }
     var heroIndex by remember { mutableIntStateOf(0) }
     var isLoading by remember { mutableStateOf(true) }
     var errorMsg by remember { mutableStateOf<String?>(null) }
@@ -128,8 +129,30 @@ fun HomeScreen(
                         .getOrDefault(emptyList())
                 }
                 val latestDeferred = async {
-                    runCatching { VsmovApi.instance.getMovieList("phim-moi-cap-nhat", 1).items }
-                        .getOrDefault(emptyList())
+                    runCatching {
+                        val resp = VsmovApi.instance.getMovieList("phim-moi-cap-nhat", 1)
+                        val vTotal = resp.pagination?.totalItems ?: 0
+                        if (vTotal > 0) totalMoviesCount = vTotal
+                        resp.items
+                    }.getOrDefault(emptyList())
+                }
+                val extraCountDeferred = async(kotlinx.coroutines.Dispatchers.IO) {
+                    var extra = 0
+                    runCatching {
+                        val req1 = okhttp3.Request.Builder().url("https://phimapi.com/danh-sach/phim-moi-cap-nhat?page=1").build()
+                        VsmovApi.okHttpClient.newCall(req1).execute().use { r ->
+                            val b = r.body?.string().orEmpty()
+                            extra += Regex(""""totalItems"\s*:\s*(\d+)""").find(b)?.groupValues?.getOrNull(1)?.toIntOrNull() ?: 0
+                        }
+                    }
+                    runCatching {
+                        val req2 = okhttp3.Request.Builder().url("https://phim.nguonc.com/api/films/phim-moi-cap-nhat?page=1").build()
+                        VsmovApi.okHttpClient.newCall(req2).execute().use { r ->
+                            val b = r.body?.string().orEmpty()
+                            extra += Regex(""""total_items"\s*:\s*(\d+)""").find(b)?.groupValues?.getOrNull(1)?.toIntOrNull() ?: 0
+                        }
+                    }
+                    extra
                 }
                 val mephimLatestDeferred = async {
                     runCatching { MephimApi.fetchHomepageLatest() }
@@ -166,6 +189,8 @@ fun HomeScreen(
 
                 val cobephimHot = cobephimHotDeferred.await()
                 val latestVsmov = latestDeferred.await()
+                val extraCount = extraCountDeferred.await()
+                if (extraCount > 0) totalMoviesCount += extraCount
                 val latestMephim = mephimLatestDeferred.await()
                 val latestPhimApi = phimApiLatestDeferred.await()
                 val latestMotphim = motphimLatestDeferred.await()
@@ -246,13 +271,45 @@ fun HomeScreen(
     ) {
         if (featuredMovies.isNotEmpty()) {
             item {
-                CobephimStyleHeroBanner(
-                    movies = featuredMovies,
-                    selectedIndex = heroIndex % featuredMovies.size,
-                    onSelectIndex = { heroIndex = it },
-                    onWatchClick = { m -> onMovieClick(m.slug, m.source) },
-                    onRefresh = { refreshTrigger += 1 }
-                )
+                Box(modifier = Modifier.fillMaxWidth()) {
+                    CobephimStyleHeroBanner(
+                        movies = featuredMovies,
+                        selectedIndex = heroIndex % featuredMovies.size,
+                        onSelectIndex = { heroIndex = it },
+                        onWatchClick = { m -> onMovieClick(m.slug, m.source) },
+                        onRefresh = { refreshTrigger += 1 }
+                    )
+                    if (totalMoviesCount > 0) {
+                        val formatted = remember(totalMoviesCount) {
+                            java.text.NumberFormat.getNumberInstance(java.util.Locale("vi", "VN")).format(totalMoviesCount)
+                        }
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            modifier = Modifier
+                                .align(Alignment.TopEnd)
+                                .statusBarsPadding()
+                                .padding(top = 12.dp, end = 16.dp)
+                                .clip(RoundedCornerShape(20.dp))
+                                .background(Color.Black.copy(alpha = 0.65f))
+                                .border(1.dp, Color.White.copy(alpha = 0.16f), RoundedCornerShape(20.dp))
+                                .padding(horizontal = 10.dp, vertical = 5.dp)
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(7.dp)
+                                    .clip(CircleShape)
+                                    .background(Color(0xFF34D399))
+                            )
+                            Text(
+                                text = "$formatted phim",
+                                color = AccentGold,
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
+                    }
+                }
             }
         }
 
