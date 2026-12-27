@@ -30,6 +30,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.personal.vsmovtv.data.api.AppUpdater
+import com.personal.vsmovtv.data.api.RemoteSourceSync
 import com.personal.vsmovtv.data.api.UpdateInfo
 import com.personal.vsmovtv.data.api.VsmovApi
 import com.personal.vsmovtv.data.local.LocalStore
@@ -118,6 +119,7 @@ fun VSMovTvApp(localStore: LocalStore) {
     var updateError by remember { mutableStateOf<String?>(null) }
 
     LaunchedEffect(Unit) {
+        RemoteSourceSync.syncFromRemote(localStore)
         val currentVer = runCatching {
             context.packageManager.getPackageInfo(context.packageName, 0).versionName ?: "1.0.0"
         }.getOrDefault("1.0.0")

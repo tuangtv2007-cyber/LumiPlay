@@ -31,6 +31,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.platform.LocalContext
 import com.personal.vsmovtv.data.api.AppUpdater
+import com.personal.vsmovtv.data.api.RemoteSourceSync
 import com.personal.vsmovtv.data.api.UpdateInfo
 import com.personal.vsmovtv.data.api.VsmovApi
 import com.personal.vsmovtv.data.local.LocalStore
@@ -77,7 +78,8 @@ fun SettingsScreen(localStore: LocalStore) {
         if (isSyncing) return
         scope.launch {
             isSyncing = true
-            globalMsg = "Đang đồng bộ & cập nhật tất cả nguồn..."
+            globalMsg = "Đang đồng bộ tên miền & cập nhật tất cả nguồn..."
+            RemoteSourceSync.syncFromRemote(localStore)
             val results = mutableMapOf<String, Boolean?>()
             localStore.applyActiveSourcesToClients()
             for (src in apiSources) {
