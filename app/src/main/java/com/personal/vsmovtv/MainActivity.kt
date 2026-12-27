@@ -29,6 +29,8 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.personal.vsmovtv.data.api.AppUpdater
+import com.personal.vsmovtv.data.api.UpdateInfo
 import com.personal.vsmovtv.data.api.VsmovApi
 import com.personal.vsmovtv.data.local.LocalStore
 import com.personal.vsmovtv.data.model.EpisodeServer
@@ -106,6 +108,98 @@ fun VSMovTvApp(localStore: LocalStore) {
     if (showIntro) {
         IntroScreen(onFinished = { showIntro = false })
         return
+    }
+
+    // Auto-check GitHub Releases for newer LumiPlay APK
+    val context = LocalContext.current
+    var availableUpdate by remember { mutableStateOf<UpdateInfo?>(null) }
+    var isDownloadingUpdate by remember { mutableStateOf(false) }
+    var downloadProgress by remember { mutableIntStateOf(0) }
+    var updateError by remember { mutableStateOf<String?>(null) }
+
+    LaunchedEffect(Unit) {
+        val currentVer = runCatching {
+            context.packageManager.getPackageInfo(context.packageName, 0).versionName ?: "1.0.0"
+        }.getOrDefault("1.0.0")
+        availableUpdate = AppUpdater.checkLatestRelease(currentVer)
+    }
+
+    availableUpdate?.let { upd ->
+        androidx.compose.ui.window.Dialog(onDismissRequest = { if (!isDownloadingUpdate) availableUpdate = null }) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(18.dp))
+                    .background(SurfaceDark)
+                    .border(1.dp, AccentGold.copy(alpha = 0.45f), RoundedCornerShape(18.dp))
+                    .padding(20.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Text("Đã có bản cập nhật mới!", color = TextPrimary, fontSize = 18.sp, fontWeight = FontWeight.ExtraBold)
+                Text("Phiên bản ${upd.versionName} đã sẵn sàng.", color = AccentGold, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                if (upd.releaseNotes.isNotBlank()) {
+                    Text(upd.releaseNotes, color = TextSecondary, fontSize = 12.sp, maxLines = 4)
+                }
+                if (isDownloadingUpdate) {
+                    LinearProgressIndicator(
+                        progress = { downloadProgress / 100f },
+                        color = AccentGold,
+                        trackColor = SurfaceElevated,
+                        modifier = Modifier.fillMaxWidth().height(6.dp).clip(RoundedCornerShape(4.dp))
+                    )
+                    Text("Đang tải xuống: $downloadProgress%", color = TextPrimary, fontSize = 12.sp)
+                }
+                updateError?.let { err ->
+                    Text("Lỗi tải: $err", color = Color(0xFFFF6B6B), fontSize = 12.sp)
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
+                    if (!isDownloadingUpdate) {
+                        Box(
+                            contentAlignment = Alignment.Center,
+                            modifier = Modifier
+                                .weight(1f)
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(SurfaceElevated)
+                                .clickable { availableUpdate = null }
+                                .padding(vertical = 11.dp)
+                        ) {
+                            Text("Để sau", color = TextPrimary, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                        }
+                    }
+                    Box(
+                        contentAlignment = Alignment.Center,
+                        modifier = Modifier
+                            .weight(1f)
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(AccentGold)
+                            .clickable(enabled = !isDownloadingUpdate) {
+                                isDownloadingUpdate = true
+                                updateError = null
+                                downloadProgress = 0
+                                scope.launch {
+                                    val res = AppUpdater.downloadAndInstall(context, upd.apkUrl) { pct ->
+                                        downloadProgress = pct
+                                    }
+                                    isDownloadingUpdate = false
+                                    if (res.isFailure) {
+                                        updateError = res.exceptionOrNull()?.localizedMessage ?: "Không thể tải APK"
+                                    } else {
+                                        availableUpdate = null
+                                    }
+                                }
+                            }
+                            .padding(vertical = 11.dp)
+                    ) {
+                        Text(
+                            if (isDownloadingUpdate) "Đang tải..." else "Cập nhật ngay",
+                            color = BgDark,
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.ExtraBold
+                        )
+                    }
+                }
+            }
+        }
     }
 
     // On Mobile, lock landscape while playing video, restore sensor when leaving player
