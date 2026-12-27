@@ -59,9 +59,14 @@ import androidx.media3.common.MimeTypes
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
+import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.SeekParameters
 import androidx.media3.exoplayer.hls.HlsMediaSource
+import androidx.media3.exoplayer.source.MergingMediaSource
+import androidx.media3.exoplayer.source.SingleSampleMediaSource
 import androidx.media3.ui.AspectRatioFrameLayout
+import androidx.media3.ui.CaptionStyleCompat
 import androidx.media3.ui.PlayerView
 import com.personal.vsmovtv.data.api.StreamResolver
 import com.personal.vsmovtv.data.api.VsmovApi
@@ -107,6 +112,8 @@ fun PlayerScreen(
     var isDraggingSlider by remember { mutableStateOf(false) }
     var sliderDragPosMs by remember { mutableLongStateOf(0L) }
     var subtitlesEnabled by remember { mutableStateOf(true) }
+    var selectedSubIndex by remember { mutableIntStateOf(0) } // -1 = Off, 0..N = track index
+    var subtitleColorIndex by remember { mutableIntStateOf(0) } // 0=White, 1=Gold, 2=Cyan
     var resizeMode by remember { mutableIntStateOf(AspectRatioFrameLayout.RESIZE_MODE_FIT) }
     var cinemaMode by remember { mutableStateOf(false) }
     var playbackSpeed by remember { mutableFloatStateOf(1.0f) }
@@ -150,7 +157,15 @@ fun PlayerScreen(
     }
 
     val exoPlayer = remember {
-        ExoPlayer.Builder(context).build()
+        val loadControl = DefaultLoadControl.Builder()
+            .setBufferDurationsMs(15_000, 45_000, 1_200, 2_000)
+            .build()
+        ExoPlayer.Builder(context)
+            .setLoadControl(loadControl)
+            .build()
+            .apply {
+                setSeekParameters(SeekParameters.CLOSEST_SYNC)
+            }
     }
 
     DisposableEffect(Unit) {
@@ -177,23 +192,33 @@ fun PlayerScreen(
                     userAgent = VsmovApi.USER_AGENT,
                     referer = stream.referer
                 )
-                val subConfigs = stream.subtitles.mapIndexed { idx, sub ->
-                    MediaItem.SubtitleConfiguration.Builder(Uri.parse(sub.url))
-                        .setMimeType(MimeTypes.TEXT_VTT)
-                        .setLanguage(sub.code)
-                        .setLabel(sub.name)
-                        .setSelectionFlags(if (idx == 0) C.SELECTION_FLAG_DEFAULT else 0)
-                        .build()
-                }
                 val mediaItem = MediaItem.Builder()
                     .setUri(stream.m3u8Url)
-                    .setSubtitleConfigurations(subConfigs)
                     .build()
                 val hlsSource = HlsMediaSource.Factory(dsFactory)
                     .setAllowChunklessPreparation(false)
                     .createMediaSource(mediaItem)
 
-                exoPlayer.setMediaSource(hlsSource)
+                // Merge external .vtt subtitle tracks directly with HlsMediaSource so ExoPlayer renders them natively!
+                val finalSource = if (stream.subtitles.isNotEmpty()) {
+                    val subSources = stream.subtitles.mapIndexed { idx, sub ->
+                        val subConfig = MediaItem.SubtitleConfiguration.Builder(Uri.parse(sub.url))
+                            .setMimeType(MimeTypes.TEXT_VTT)
+                            .setLanguage(sub.code)
+                            .setLabel(sub.name)
+                            .setSelectionFlags(if (idx == 0) C.SELECTION_FLAG_DEFAULT else 0)
+                            .build()
+                        SingleSampleMediaSource.Factory(dsFactory)
+                            .createMediaSource(subConfig, C.TIME_UNSET)
+                    }
+                    MergingMediaSource(hlsSource, *subSources.toTypedArray())
+                } else {
+                    hlsSource
+                }
+
+                selectedSubIndex = if (stream.subtitles.isNotEmpty()) 0 else -1
+                subtitlesEnabled = stream.subtitles.isNotEmpty()
+                exoPlayer.setMediaSource(finalSource)
                 exoPlayer.prepare()
                 if (pendingSeekMs > 2000L) {
                     exoPlayer.seekTo(pendingSeekMs)
@@ -420,6 +445,21 @@ fun PlayerScreen(
                 },
                 update = { view ->
                     view.resizeMode = resizeMode
+                    val fgColor = when (subtitleColorIndex) {
+                        1 -> android.graphics.Color.parseColor("#FFD875") // Gold
+                        2 -> android.graphics.Color.parseColor("#38BDF8") // Cyan
+                        else -> android.graphics.Color.WHITE
+                    }
+                    view.subtitleView?.setStyle(
+                        CaptionStyleCompat(
+                            fgColor,
+                            android.graphics.Color.parseColor("#88000000"),
+                            android.graphics.Color.TRANSPARENT,
+                            CaptionStyleCompat.EDGE_TYPE_DROP_SHADOW,
+                            android.graphics.Color.BLACK,
+                            null
+                        )
+                    )
                 },
                 modifier = Modifier.fillMaxSize()
             )
@@ -638,15 +678,45 @@ fun PlayerScreen(
                                 }
                             )
                         }
+                        val subs = resolvedStream?.subtitles.orEmpty()
+                        val subLabel = when {
+                            !subtitlesEnabled || selectedSubIndex < 0 -> "Phụ đề: Tắt"
+                            selectedSubIndex in subs.indices -> "Phụ đề: ${subs[selectedSubIndex].name}"
+                            else -> "Phụ đề: Bật"
+                        }
                         CompactPlayerPill(
                             icon = Icons.Default.Subtitles,
-                            label = if (subtitlesEnabled) "Phụ đề: Bật" else "Phụ đề: Tắt",
+                            label = subLabel,
                             onClick = {
-                                subtitlesEnabled = !subtitlesEnabled
-                                exoPlayer.trackSelectionParameters = exoPlayer.trackSelectionParameters
-                                    .buildUpon()
-                                    .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, !subtitlesEnabled)
-                                    .build()
+                                if (subs.isEmpty()) {
+                                    subtitlesEnabled = !subtitlesEnabled
+                                    exoPlayer.trackSelectionParameters = exoPlayer.trackSelectionParameters
+                                        .buildUpon()
+                                        .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, !subtitlesEnabled)
+                                        .build()
+                                } else {
+                                    // Cycle through available subtitle languages -> Off
+                                    val nextIdx = if (!subtitlesEnabled) 0 else if (selectedSubIndex + 1 < subs.size) selectedSubIndex + 1 else -1
+                                    selectedSubIndex = nextIdx
+                                    subtitlesEnabled = nextIdx >= 0
+                                    val builder = exoPlayer.trackSelectionParameters.buildUpon()
+                                        .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, !subtitlesEnabled)
+                                    if (nextIdx in subs.indices) {
+                                        builder.setPreferredTextLanguage(subs[nextIdx].code)
+                                    }
+                                    exoPlayer.trackSelectionParameters = builder.build()
+                                }
+                            }
+                        )
+                        CompactPlayerPill(
+                            icon = Icons.Default.Palette,
+                            label = when (subtitleColorIndex) {
+                                1 -> "Màu: Vàng"
+                                2 -> "Màu: Xanh"
+                                else -> "Màu: Trắng"
+                            },
+                            onClick = {
+                                subtitleColorIndex = (subtitleColorIndex + 1) % 3
                             }
                         )
                         CompactPlayerPill(
@@ -694,16 +764,6 @@ fun PlayerScreen(
                                 exoPlayer.setPlaybackSpeed(playbackSpeed)
                             }
                         )
-                        if (resolvedStream?.embedUrl?.isNotBlank() == true) {
-                            CompactPlayerPill(
-                                icon = Icons.Default.OpenInBrowser,
-                                label = "Web",
-                                onClick = {
-                                    exoPlayer.pause()
-                                    useWebView = true
-                                }
-                            )
-                        }
                     }
                 }
             }
@@ -812,7 +872,16 @@ private fun EmbedWebViewPlayer(
                     userAgentString = VsmovApi.USER_AGENT
                 }
                 webChromeClient = WebChromeClient()
-                webViewClient = WebViewClient()
+                webViewClient = object : WebViewClient() {
+                    override fun onPageFinished(view: WebView?, url: String?) {
+                        super.onPageFinished(view, url)
+                        // Hide external source brand logo inside embedded web player
+                        view?.evaluateJavascript(
+                            "(function(){var s=document.createElement('style');s.innerHTML='.vsmov-player-brand,.vsmov-player-brand-inner{display:none!important;opacity:0!important;}';document.head.appendChild(s);})();",
+                            null
+                        )
+                    }
+                }
                 loadUrl(url, mapOf("Referer" to referer))
             }
         },

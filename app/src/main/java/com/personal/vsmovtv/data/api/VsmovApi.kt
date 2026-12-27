@@ -5,6 +5,7 @@ import com.google.gson.JsonDeserializer
 import com.personal.vsmovtv.data.model.MovieDetailResponse
 import com.personal.vsmovtv.data.model.MovieListResponse
 import com.personal.vsmovtv.data.model.TaxonomyListResponse
+import okhttp3.ConnectionPool
 import okhttp3.OkHttpClient
 import retrofit2.Retrofit
 import retrofit2.converter.gson.GsonConverterFactory
@@ -60,8 +61,9 @@ interface VsmovApi {
 
         val okHttpClient: OkHttpClient by lazy {
             OkHttpClient.Builder()
-                .connectTimeout(15, TimeUnit.SECONDS)
-                .readTimeout(25, TimeUnit.SECONDS)
+                .connectionPool(ConnectionPool(16, 5, TimeUnit.MINUTES))
+                .connectTimeout(12, TimeUnit.SECONDS)
+                .readTimeout(20, TimeUnit.SECONDS)
                 .addInterceptor { chain ->
                     val req = chain.request().newBuilder()
                         .header("User-Agent", USER_AGENT)
