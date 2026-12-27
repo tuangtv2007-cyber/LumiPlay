@@ -118,6 +118,8 @@ fun PlayerScreen(
     var subtitlesEnabled by remember { mutableStateOf(true) }
     var selectedSubIndex by remember { mutableIntStateOf(0) } // -1 = Off, 0..N = track index
     var subtitleColorIndex by remember { mutableIntStateOf(0) } // 0=White, 1=Gold, 2=Cyan
+    var showSubtitleBg by remember { mutableStateOf(true) }
+    var showSettingsMenu by remember { mutableStateOf(false) }
     var resizeMode by remember { mutableIntStateOf(AspectRatioFrameLayout.RESIZE_MODE_FIT) }
     var cinemaMode by remember { mutableStateOf(false) }
     var playbackSpeed by remember { mutableFloatStateOf(1.0f) }
@@ -527,7 +529,7 @@ fun PlayerScreen(
             }
         }
 
-        // Native LumiPlay Subtitle Overlay (renders crisp .vtt/.srt cues directly in Compose)
+        // Native LumiPlay Subtitle Overlay (supports dark box OR clean text-only with shadow)
         if (subtitlesEnabled && subtitleCues.isNotEmpty()) {
             val activeCue = VttParser.findActiveText(subtitleCues, currentPosMs)
             if (!activeCue.isNullOrBlank()) {
@@ -540,13 +542,20 @@ fun PlayerScreen(
                     modifier = Modifier
                         .align(Alignment.BottomCenter)
                         .padding(
-                            bottom = if (showControls) 96.dp else 22.dp,
+                            bottom = if (showControls) 82.dp else 20.dp,
                             start = 24.dp,
                             end = 24.dp
                         )
-                        .clip(RoundedCornerShape(6.dp))
-                        .background(Color.Black.copy(alpha = 0.68f))
-                        .padding(horizontal = 12.dp, vertical = 5.dp)
+                        .then(
+                            if (showSubtitleBg) {
+                                Modifier
+                                    .clip(RoundedCornerShape(6.dp))
+                                    .background(Color.Black.copy(alpha = 0.68f))
+                                    .padding(horizontal = 12.dp, vertical = 5.dp)
+                            } else {
+                                Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
+                            }
+                        )
                 ) {
                     Text(
                         text = activeCue,
@@ -554,7 +563,14 @@ fun PlayerScreen(
                         fontSize = if (isTv) 20.sp else 15.sp,
                         lineHeight = if (isTv) 26.sp else 20.sp,
                         fontWeight = FontWeight.SemiBold,
-                        textAlign = androidx.compose.ui.text.style.TextAlign.Center
+                        textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                        style = androidx.compose.ui.text.TextStyle(
+                            shadow = androidx.compose.ui.graphics.Shadow(
+                                color = Color.Black,
+                                offset = androidx.compose.ui.geometry.Offset(2f, 2f),
+                                blurRadius = 6f
+                            )
+                        )
                     )
                 }
             }
@@ -736,140 +752,135 @@ fun PlayerScreen(
                         Text(formatTime(durationMs), color = TextSecondary, fontSize = 12.sp)
                     }
 
-                    Spacer(modifier = Modifier.height(6.dp))
+                    Spacer(modifier = Modifier.height(4.dp))
 
+                    // YouTube-style compact icon bar
                     Row(
-                        horizontalArrangement = Arrangement.spacedBy(10.dp),
                         verticalAlignment = Alignment.CenterVertically,
-                        modifier = Modifier.horizontalScroll(rememberScrollState())
+                        modifier = Modifier.fillMaxWidth()
                     ) {
-                        if (episodeIndex > 0) {
-                            CompactPlayerPill(
-                                icon = Icons.Default.SkipPrevious,
-                                label = "Tập trước",
+                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            if (episodeIndex > 0) {
+                                YtIconButton(
+                                    icon = Icons.Default.SkipPrevious,
+                                    contentDesc = "Tập trước",
+                                    onClick = {
+                                        pendingSeekMs = 0L
+                                        episodeIndex -= 1
+                                    }
+                                )
+                            }
+                            if (episodeIndex + 1 < currentEpisodes.size) {
+                                YtIconButton(
+                                    icon = Icons.Default.SkipNext,
+                                    contentDesc = "Tập sau",
+                                    onClick = {
+                                        pendingSeekMs = 0L
+                                        episodeIndex += 1
+                                    }
+                                )
+                            }
+                        }
+
+                        Spacer(modifier = Modifier.weight(1f))
+
+                        // Right-side YouTube icon cluster: CC | Settings | Aspect Ratio
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            YtIconButton(
+                                icon = Icons.Default.Subtitles,
+                                contentDesc = "Phụ đề",
+                                active = subtitlesEnabled,
                                 onClick = {
-                                    pendingSeekMs = 0L
-                                    episodeIndex -= 1
-                                }
-                            )
-                        }
-                        if (episodeIndex + 1 < currentEpisodes.size) {
-                            CompactPlayerPill(
-                                icon = Icons.Default.SkipNext,
-                                label = "Tập sau",
-                                onClick = {
-                                    pendingSeekMs = 0L
-                                    episodeIndex += 1
-                                }
-                            )
-                        }
-                        val subs = availableSubtitles
-                        val subLabel = when {
-                            !subtitlesEnabled || selectedSubIndex < 0 -> "Phụ đề: Tắt"
-                            selectedSubIndex in subs.indices -> "Phụ đề: ${subs[selectedSubIndex].name}"
-                            else -> "Phụ đề: Bật"
-                        }
-                        CompactPlayerPill(
-                            icon = Icons.Default.Subtitles,
-                            label = subLabel,
-                            onClick = {
-                                if (subs.isEmpty()) {
                                     subtitlesEnabled = !subtitlesEnabled
-                                    exoPlayer.trackSelectionParameters = exoPlayer.trackSelectionParameters
-                                        .buildUpon()
-                                        .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, !subtitlesEnabled)
-                                        .build()
-                                } else {
-                                    // Cycle through available subtitle tracks -> Off
+                                    if (subtitlesEnabled && selectedSubIndex < 0 && availableSubtitles.isNotEmpty()) {
+                                        selectedSubIndex = 0
+                                    }
+                                    gestureHudText = if (subtitlesEnabled) "Phụ đề: Bật" else "Phụ đề: Tắt"
+                                }
+                            )
+                            YtIconButton(
+                                icon = Icons.Default.Settings,
+                                contentDesc = "Cài đặt",
+                                active = showSettingsMenu,
+                                onClick = { showSettingsMenu = !showSettingsMenu }
+                            )
+                            YtIconButton(
+                                icon = Icons.Default.OpenInFull,
+                                contentDesc = "Khung hình",
+                                onClick = {
+                                    resizeMode = when (resizeMode) {
+                                        AspectRatioFrameLayout.RESIZE_MODE_FIT -> AspectRatioFrameLayout.RESIZE_MODE_ZOOM
+                                        AspectRatioFrameLayout.RESIZE_MODE_ZOOM -> AspectRatioFrameLayout.RESIZE_MODE_FILL
+                                        else -> AspectRatioFrameLayout.RESIZE_MODE_FIT
+                                    }
+                                    gestureHudText = when (resizeMode) {
+                                        AspectRatioFrameLayout.RESIZE_MODE_FILL -> "Khung hình: Lấp đầy"
+                                        AspectRatioFrameLayout.RESIZE_MODE_ZOOM -> "Khung hình: Phóng to"
+                                        else -> "Khung hình: Vừa khung"
+                                    }
+                                }
+                            )
+                        }
+                    }
+                }
+
+                // Compact YouTube-style Floating Settings Popup (Subtitle Bg, Language, Color, Speed, Cinema)
+                AnimatedVisibility(
+                    visible = showSettingsMenu,
+                    enter = fadeIn(),
+                    exit = fadeOut(),
+                    modifier = Modifier
+                        .align(Alignment.BottomEnd)
+                        .padding(end = 20.dp, bottom = 74.dp)
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .width(230.dp)
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(Color(0xEE141722))
+                            .border(1.dp, Color.White.copy(alpha = 0.14f), RoundedCornerShape(12.dp))
+                            .padding(10.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        val subs = availableSubtitles
+                        val langLabel = when {
+                            !subtitlesEnabled || selectedSubIndex < 0 -> "Tắt"
+                            selectedSubIndex in subs.indices -> subs[selectedSubIndex].name
+                            else -> "Bật"
+                        }
+                        PlayerSettingRow(
+                            label = "Ngôn ngữ phụ đề",
+                            value = langLabel,
+                            onClick = {
+                                if (subs.isNotEmpty()) {
                                     val nextIdx = if (!subtitlesEnabled) 0 else if (selectedSubIndex + 1 < subs.size) selectedSubIndex + 1 else -1
                                     selectedSubIndex = nextIdx
                                     subtitlesEnabled = nextIdx >= 0
-                                    val builder = exoPlayer.trackSelectionParameters.buildUpon()
-                                        .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, !subtitlesEnabled)
-                                    if (nextIdx in subs.indices) {
-                                        builder.setPreferredTextLanguage(subs[nextIdx].code)
-                                    }
-                                    exoPlayer.trackSelectionParameters = builder.build()
+                                } else {
+                                    subtitlesEnabled = !subtitlesEnabled
                                 }
                             }
                         )
-                        CompactPlayerPill(
-                            icon = Icons.Default.Translate,
-                            label = if (isFetchingCrossSubs) "Đang tìm dịch..." else "Dịch 3 nguồn",
-                            onClick = {
-                                val ep = currentEpisode
-                                val stream = resolvedStream
-                                if (!isFetchingCrossSubs && ep != null && stream != null && stream.m3u8Url != null) {
-                                    coroutineScope.launch {
-                                        isFetchingCrossSubs = true
-                                        gestureHudText = "Đang tìm phụ đề từ 3 nguồn..."
-                                        val merged = StreamResolver.fetchCrossSourceSubtitles(
-                                            movie = movie,
-                                            episodeName = ep.name,
-                                            existingSubtitles = availableSubtitles,
-                                            context = null
-                                        )
-                                        isFetchingCrossSubs = false
-                                        if (merged.size > availableSubtitles.size) {
-                                            val resumePos = exoPlayer.currentPosition.coerceAtLeast(0L)
-                                            val wasPlaying = exoPlayer.playWhenReady
-                                            availableSubtitles = merged
-                                            selectedSubIndex = 0
-                                            subtitlesEnabled = true
-                                            prepareNativePlayer(stream, merged, resumePos, autoPlay = wasPlaying)
-                                            gestureHudText = "Đã tìm thấy ${merged.size} bản phụ đề!"
-                                        } else {
-                                            gestureHudText = "Không tìm thấy thêm phụ đề từ 3 nguồn"
-                                        }
-                                    }
-                                }
-                            }
+                        PlayerSettingRow(
+                            label = "Nền đen phụ đề",
+                            value = if (showSubtitleBg) "Bật" else "Chỉ chữ",
+                            onClick = { showSubtitleBg = !showSubtitleBg }
                         )
-                        CompactPlayerPill(
-                            icon = Icons.Default.Palette,
-                            label = when (subtitleColorIndex) {
-                                1 -> "Màu: Vàng"
-                                2 -> "Màu: Xanh"
-                                else -> "Màu: Trắng"
+                        PlayerSettingRow(
+                            label = "Màu phụ đề",
+                            value = when (subtitleColorIndex) {
+                                1 -> "Vàng"
+                                2 -> "Xanh"
+                                else -> "Trắng"
                             },
-                            onClick = {
-                                subtitleColorIndex = (subtitleColorIndex + 1) % 3
-                            }
+                            onClick = { subtitleColorIndex = (subtitleColorIndex + 1) % 3 }
                         )
-                        CompactPlayerPill(
-                            icon = Icons.Default.AspectRatio,
-                            label = when (resizeMode) {
-                                AspectRatioFrameLayout.RESIZE_MODE_FILL -> "Lấp đầy"
-                                AspectRatioFrameLayout.RESIZE_MODE_ZOOM -> "Phóng to"
-                                else -> "Vừa khung"
-                            },
-                            onClick = {
-                                resizeMode = when (resizeMode) {
-                                    AspectRatioFrameLayout.RESIZE_MODE_FIT -> AspectRatioFrameLayout.RESIZE_MODE_ZOOM
-                                    AspectRatioFrameLayout.RESIZE_MODE_ZOOM -> AspectRatioFrameLayout.RESIZE_MODE_FILL
-                                    else -> AspectRatioFrameLayout.RESIZE_MODE_FIT
-                                }
-                            }
-                        )
-                        CompactPlayerPill(
-                            icon = Icons.Default.Theaters,
-                            label = if (cinemaMode) "Rạp phim: Bật" else "Rạp phim",
-                            onClick = {
-                                cinemaMode = !cinemaMode
-                                if (cinemaMode) {
-                                    currentBrightness = 0.45f
-                                    activity?.window?.let { win ->
-                                        val lp = win.attributes
-                                        lp.screenBrightness = currentBrightness
-                                        win.attributes = lp
-                                    }
-                                    showControls = false
-                                }
-                            }
-                        )
-                        CompactPlayerPill(
-                            icon = Icons.Default.Speed,
-                            label = "${playbackSpeed}x",
+                        PlayerSettingRow(
+                            label = "Tốc độ phát",
+                            value = "${playbackSpeed}x",
                             onClick = {
                                 playbackSpeed = when (playbackSpeed) {
                                     0.75f -> 1.0f
@@ -881,10 +892,93 @@ fun PlayerScreen(
                                 exoPlayer.setPlaybackSpeed(playbackSpeed)
                             }
                         )
+                        PlayerSettingRow(
+                            label = "Chế độ Rạp phim",
+                            value = if (cinemaMode) "Bật" else "Tắt",
+                            onClick = {
+                                cinemaMode = !cinemaMode
+                                if (cinemaMode) {
+                                    currentBrightness = 0.45f
+                                    activity?.window?.let { win ->
+                                        val lp = win.attributes
+                                        lp.screenBrightness = currentBrightness
+                                        win.attributes = lp
+                                    }
+                                    showSettingsMenu = false
+                                    showControls = false
+                                }
+                            }
+                        )
                     }
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun YtIconButton(
+    icon: ImageVector,
+    contentDesc: String,
+    active: Boolean = false,
+    onClick: () -> Unit
+) {
+    var focused by remember { mutableStateOf(false) }
+    Box(
+        contentAlignment = Alignment.Center,
+        modifier = Modifier
+            .size(36.dp)
+            .clip(CircleShape)
+            .background(
+                when {
+                    focused -> AccentGold
+                    active -> Color.White.copy(alpha = 0.18f)
+                    else -> Color.Transparent
+                }
+            )
+            .border(
+                width = if (focused) 1.5.dp else 0.dp,
+                color = if (focused) Color.White else Color.Transparent,
+                shape = CircleShape
+            )
+            .onFocusChanged { focused = it.isFocused }
+            .focusable()
+            .clickable { onClick() }
+    ) {
+        Icon(
+            imageVector = icon,
+            contentDescription = contentDesc,
+            tint = when {
+                focused -> BgDark
+                active -> AccentGold
+                else -> Color.White
+            },
+            modifier = Modifier.size(20.dp)
+        )
+    }
+}
+
+@Composable
+private fun PlayerSettingRow(
+    label: String,
+    value: String,
+    onClick: () -> Unit
+) {
+    var focused by remember { mutableStateOf(false) }
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween,
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(8.dp))
+            .background(if (focused) SurfaceElevated else Color.Transparent)
+            .onFocusChanged { focused = it.isFocused }
+            .focusable()
+            .clickable { onClick() }
+            .padding(horizontal = 8.dp, vertical = 7.dp)
+    ) {
+        Text(text = label, color = TextPrimary, fontSize = 12.sp, fontWeight = FontWeight.Medium)
+        Text(text = value, color = AccentGold, fontSize = 12.sp, fontWeight = FontWeight.Bold)
     }
 }
 
