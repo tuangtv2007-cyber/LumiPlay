@@ -35,6 +35,7 @@ import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
 import com.personal.vsmovtv.data.api.CobephimApi
 import com.personal.vsmovtv.data.api.MephimApi
+import com.personal.vsmovtv.data.api.MotphimApi
 import com.personal.vsmovtv.data.api.PhimApi
 import com.personal.vsmovtv.data.api.VsmovApi
 import com.personal.vsmovtv.data.local.LocalStore
@@ -58,6 +59,7 @@ fun DetailScreen(
     var phimapiServers by remember { mutableStateOf<List<EpisodeServer>>(emptyList()) }
     var cobephimServers by remember { mutableStateOf<List<EpisodeServer>>(emptyList()) }
     var mephimServers by remember { mutableStateOf<List<EpisodeServer>>(emptyList()) }
+    var motphimServers by remember { mutableStateOf<List<EpisodeServer>>(emptyList()) }
     var selectedServer by remember { mutableIntStateOf(0) }
     var isLoading by remember { mutableStateOf(true) }
     var isFav by remember { mutableStateOf(localStore.isFavorite(slug)) }
@@ -71,12 +73,19 @@ fun DetailScreen(
         phimapiServers = emptyList()
         cobephimServers = emptyList()
         mephimServers = emptyList()
+        motphimServers = emptyList()
         try {
             when (source) {
                 "phimapi" -> {
                     val (m, eps) = PhimApi.fetchDetailAndEpisodes(slug)
                     detail = m
                     phimapiServers = eps
+                    servers = eps
+                }
+                "motphim" -> {
+                    val (m, eps) = MotphimApi.fetchDetailAndEpisodes(slug)
+                    detail = m
+                    motphimServers = eps
                     servers = eps
                 }
                 "cobephim" -> {
@@ -147,6 +156,13 @@ fun DetailScreen(
                     if (found != null) {
                         val (_, meEps) = runCatching { MephimApi.fetchDetailAndEpisodes(found.slug) }.getOrDefault(null to emptyList())
                         if (meEps.isNotEmpty()) mephimServers = meEps
+                    }
+                }
+                if (motphimServers.isEmpty()) {
+                    val found = runCatching { MotphimApi.searchMovies(searchKey).firstOrNull() }.getOrNull()
+                    if (found != null) {
+                        val (_, mpEps) = runCatching { MotphimApi.fetchDetailAndEpisodes(found.slug) }.getOrDefault(null to emptyList())
+                        if (mpEps.isNotEmpty()) motphimServers = mpEps
                     }
                 }
             }
@@ -481,8 +497,8 @@ fun DetailScreen(
                 }
             }
 
-            // Multi-source switcher (VSMOV | CineStream | Cobephim | MePhim) inside the same movie!
-            if (vsmovServers.isNotEmpty() || phimapiServers.isNotEmpty() || cobephimServers.isNotEmpty() || mephimServers.isNotEmpty()) {
+            // Multi-source switcher (VSMOV | CineStream | MotPhim | Cobephim | MePhim) inside the same movie!
+            if (vsmovServers.isNotEmpty() || phimapiServers.isNotEmpty() || motphimServers.isNotEmpty() || cobephimServers.isNotEmpty() || mephimServers.isNotEmpty()) {
                 item {
                     Spacer(modifier = Modifier.height(20.dp))
                     Text(
@@ -514,6 +530,19 @@ fun DetailScreen(
                                     onClick = {
                                         activeSource = "phimapi"
                                         servers = phimapiServers
+                                        selectedServer = 0
+                                    }
+                                )
+                            }
+                        }
+                        if (motphimServers.isNotEmpty()) {
+                            item {
+                                FilterChipItem(
+                                    label = "MotPhim (${motphimServers.size})",
+                                    selected = activeSource == "motphim",
+                                    onClick = {
+                                        activeSource = "motphim"
+                                        servers = motphimServers
                                         selectedServer = 0
                                     }
                                 )

@@ -48,6 +48,24 @@ object StreamResolver {
             var targetEmbedUrl = rawEmbedUrl
             var targetReferer = extractOrigin(rawEmbedUrl)
 
+            // If this is a MotPhim watch page (/xem-phim/...), extract direct .m3u8 + subtitle directly
+            if (rawEmbedUrl.contains("/xem-phim/")) {
+                val (m3u8, subUrl) = MotphimApi.resolveWatchPage(rawEmbedUrl)
+                if (!m3u8.isNullOrBlank()) {
+                    val subs = if (!subUrl.isNullOrBlank()) {
+                        listOf(SubtitleTrack(name = "Tiếng Việt", url = subUrl, code = "vi"))
+                    } else {
+                        emptyList()
+                    }
+                    return@withContext ResolvedStream(
+                        m3u8Url = m3u8,
+                        embedUrl = rawEmbedUrl,
+                        referer = targetReferer,
+                        subtitles = subs
+                    )
+                }
+            }
+
             // If this is a cobephim.help episode page (/phim/{slug}/tap-...), extract its iframe#embed-player URL first
             if (rawEmbedUrl.contains("/phim/") && rawEmbedUrl.contains("/tap-")) {
                 try {

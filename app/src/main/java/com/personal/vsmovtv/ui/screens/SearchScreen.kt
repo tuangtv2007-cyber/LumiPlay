@@ -34,6 +34,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.personal.vsmovtv.data.api.CobephimApi
 import com.personal.vsmovtv.data.api.MephimApi
+import com.personal.vsmovtv.data.api.MotphimApi
 import com.personal.vsmovtv.data.api.PhimApi
 import com.personal.vsmovtv.data.api.VsmovApi
 import com.personal.vsmovtv.data.local.LocalStore
@@ -109,12 +110,17 @@ fun SearchScreen(
                     runCatching { PhimApi.searchMovies(trimmed, 20) }
                         .getOrDefault(emptyList())
                 }
+                val motphimDeferred = async {
+                    runCatching { MotphimApi.searchMovies(trimmed) }
+                        .getOrDefault(emptyList())
+                }
                 val vsmovList = vsmovDeferred.await()
                 val cobeList = cobephimDeferred.await()
                 val mephimList = mephimDeferred.await()
                 val phimApiList = phimApiDeferred.await()
+                val motphimList = motphimDeferred.await()
 
-                val allSecondaryKeys = (cobeList + mephimList + phimApiList)
+                val allSecondaryKeys = (cobeList + mephimList + phimApiList + motphimList)
                     .map { it.name.lowercase().replace(Regex("[^a-z0-9]"), "") }
                     .toHashSet()
                 val mergedVsmov = vsmovList.map { m ->
@@ -124,6 +130,10 @@ fun SearchScreen(
                 val seenKeys = vsmovList.map { it.name.lowercase().replace(Regex("[^a-z0-9]"), "") }.toMutableSet()
                 val uniquePhimApi = phimApiList.filter { p ->
                     val k = p.name.lowercase().replace(Regex("[^a-z0-9]"), "")
+                    k.isBlank() || seenKeys.add(k)
+                }
+                val uniqueMotphim = motphimList.filter { mp ->
+                    val k = mp.name.lowercase().replace(Regex("[^a-z0-9]"), "")
                     k.isBlank() || seenKeys.add(k)
                 }
                 val uniqueCobe = cobeList.filter { c ->
@@ -137,7 +147,7 @@ fun SearchScreen(
 
                 // Rank strictly by title match (starts-with > word-starts-with > contains) and drop unrelated noise
                 val normQ = normalizeVi(trimmed)
-                val combined = mergedVsmov + uniquePhimApi + uniqueCobe + uniqueMephim
+                val combined = mergedVsmov + uniquePhimApi + uniqueMotphim + uniqueCobe + uniqueMephim
                 val matched = combined.filter { titleMatchRank(it, normQ) < 3 }
                 results = (if (matched.isNotEmpty()) matched else combined)
                     .sortedBy { titleMatchRank(it, normQ) }

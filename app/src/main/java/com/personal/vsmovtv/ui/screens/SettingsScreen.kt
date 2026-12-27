@@ -255,7 +255,7 @@ fun SettingsScreen(localStore: LocalStore) {
                             globalMsg = "Đã lưu tên miền cho ${src.name}"
                         },
                         onUpdateThis = { syncSingleSource(src) },
-                        onDelete = if (src.id != "vsmov_default" && src.id != "cobephim_default" && src.id != "mephim_default" && src.id != "kkphim_default") {
+                        onDelete = if (src.id != "vsmov_default" && src.id != "cobephim_default" && src.id != "mephim_default" && src.id != "kkphim_default" && src.id != "motphim_default") {
                             {
                                 localStore.removeApiSource(src.id)
                                 if (expandedId == src.id) expandedId = null

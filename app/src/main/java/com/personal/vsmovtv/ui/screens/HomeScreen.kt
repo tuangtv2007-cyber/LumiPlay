@@ -39,6 +39,7 @@ import androidx.lifecycle.LifecycleEventObserver
 import coil.compose.AsyncImage
 import com.personal.vsmovtv.data.api.CobephimApi
 import com.personal.vsmovtv.data.api.MephimApi
+import com.personal.vsmovtv.data.api.MotphimApi
 import com.personal.vsmovtv.data.api.PhimApi
 import com.personal.vsmovtv.data.api.VsmovApi
 import com.personal.vsmovtv.data.local.LocalStore
@@ -138,6 +139,10 @@ fun HomeScreen(
                     runCatching { PhimApi.getLatestMovies(1) }
                         .getOrDefault(emptyList())
                 }
+                val motphimLatestDeferred = async {
+                    runCatching { MotphimApi.fetchHomepageLatest() }
+                        .getOrDefault(emptyList())
+                }
                 val trendingDeferred = async {
                     runCatching { VsmovApi.instance.getMovieList("thinh-hanh", 1).items }
                         .getOrDefault(emptyList())
@@ -163,15 +168,16 @@ fun HomeScreen(
                 val latestVsmov = latestDeferred.await()
                 val latestMephim = mephimLatestDeferred.await()
                 val latestPhimApi = phimApiLatestDeferred.await()
+                val latestMotphim = motphimLatestDeferred.await()
                 val trending = trendingDeferred.await()
                 val series = seriesDeferred.await()
                 val movies = moviesDeferred.await()
                 val anime = animeDeferred.await()
                 val action = actionDeferred.await()
 
-                // Merge & deduplicate newly updated movies from VSMOV + CineStream (PhimAPI) + MePhim
+                // Merge & deduplicate newly updated movies from VSMOV + CineStream (PhimAPI) + MotPhim + MePhim
                 val seenLatest = HashSet<String>()
-                val mergedLatest = (latestVsmov + latestPhimApi + latestMephim).filter {
+                val mergedLatest = (latestVsmov + latestPhimApi + latestMotphim + latestMephim).filter {
                     val key = it.name.lowercase().replace(Regex("[^a-z0-9]"), "")
                     key.isBlank() || seenLatest.add(key)
                 }
