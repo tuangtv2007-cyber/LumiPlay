@@ -12,8 +12,8 @@ android {
         applicationId = "com.personal.vsmov"
         minSdk = 21
         targetSdk = 34
-        versionCode = 31
-        versionName = "6.7.1"
+        versionCode = 32
+        versionName = "6.8.0"
         resValue("string", "app_name", "LumiPlay")
     }
 
@@ -65,6 +65,7 @@ dependencies {
 
     // Networking & JSON
     implementation("com.squareup.okhttp3:okhttp:4.12.0")
+    implementation("com.squareup.okhttp3:okhttp-dnsoverhttps:4.12.0")
     implementation("com.squareup.retrofit2:retrofit:2.11.0")
     implementation("com.squareup.retrofit2:converter-gson:2.11.0")
     implementation("com.google.code.gson:gson:2.11.0")

@@ -6,7 +6,11 @@ import com.personal.vsmovtv.data.model.MovieDetailResponse
 import com.personal.vsmovtv.data.model.MovieListResponse
 import com.personal.vsmovtv.data.model.TaxonomyListResponse
 import okhttp3.ConnectionPool
+import okhttp3.Dns
+import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.OkHttpClient
+import okhttp3.dnsoverhttps.DnsOverHttps
+import java.net.InetAddress
 import retrofit2.Retrofit
 import retrofit2.converter.gson.GsonConverterFactory
 import retrofit2.http.GET
@@ -56,11 +60,44 @@ interface VsmovApi {
         var BASE_URL: String = "https://vsmov.com/"
             private set
 
+        @Volatile
+        var dohEnabled: Boolean = true
+
         const val USER_AGENT =
             "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36"
 
+        private val dohDns: DnsOverHttps by lazy {
+            val bootstrapClient = OkHttpClient.Builder()
+                .connectTimeout(5, TimeUnit.SECONDS)
+                .readTimeout(5, TimeUnit.SECONDS)
+                .build()
+            DnsOverHttps.Builder()
+                .client(bootstrapClient)
+                .url("https://cloudflare-dns.com/dns-query".toHttpUrl())
+                .bootstrapDnsHosts(
+                    InetAddress.getByName("1.1.1.1"),
+                    InetAddress.getByName("1.0.0.1"),
+                    InetAddress.getByName("8.8.8.8"),
+                    InetAddress.getByName("8.8.4.4")
+                )
+                .build()
+        }
+
         val okHttpClient: OkHttpClient by lazy {
             OkHttpClient.Builder()
+                .dns(object : Dns {
+                    override fun lookup(hostname: String): List<InetAddress> {
+                        if (dohEnabled) {
+                            try {
+                                val resolved = dohDns.lookup(hostname)
+                                if (resolved.isNotEmpty()) return resolved
+                            } catch (_: Exception) {
+                                // Fallback to system DNS
+                            }
+                        }
+                        return Dns.SYSTEM.lookup(hostname)
+                    }
+                })
                 .connectionPool(ConnectionPool(16, 5, TimeUnit.MINUTES))
                 .connectTimeout(12, TimeUnit.SECONDS)
                 .readTimeout(20, TimeUnit.SECONDS)

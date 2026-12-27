@@ -227,6 +227,63 @@ fun SettingsScreen(localStore: LocalStore) {
                 }
             }
 
+            // Built-in DNS-over-HTTPS (Cloudflare 1.1.1.1) Anti-Block Toggle
+            val dohEnabled by localStore.dohEnabled.collectAsState()
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+                modifier = Modifier
+                    .fillMaxWidth(cardWidthFraction)
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(SurfaceDark)
+                    .border(1.dp, Color.White.copy(alpha = 0.08f), RoundedCornerShape(10.dp))
+                    .clickable {
+                        val next = !dohEnabled
+                        localStore.setDohEnabled(next)
+                        globalMsg = if (next) {
+                            "Đã bật chống chặn DNS (Cloudflare 1.1.1.1)"
+                        } else {
+                            "Đã tắt DNS 1.1.1.1 (dùng DNS mặc định của mạng)"
+                        }
+                        syncAllSources()
+                    }
+                    .padding(horizontal = 12.dp, vertical = 10.dp)
+            ) {
+                Column(modifier = Modifier.weight(1f).padding(end = 10.dp)) {
+                    Text(
+                        text = "Chống chặn nhà mạng (DNS 1.1.1.1)",
+                        color = TextPrimary,
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                    Spacer(modifier = Modifier.height(2.dp))
+                    Text(
+                        text = "Tự động dùng DNS-over-HTTPS giúp mở nguồn bị chặn trên 4G/Wi-Fi",
+                        color = TextSecondary,
+                        fontSize = 11.sp,
+                        lineHeight = 14.sp
+                    )
+                }
+                Switch(
+                    checked = dohEnabled,
+                    onCheckedChange = { next ->
+                        localStore.setDohEnabled(next)
+                        globalMsg = if (next) {
+                            "Đã bật chống chặn DNS (Cloudflare 1.1.1.1)"
+                        } else {
+                            "Đã tắt DNS 1.1.1.1 (dùng DNS mặc định của mạng)"
+                        }
+                        syncAllSources()
+                    },
+                    colors = SwitchDefaults.colors(
+                        checkedThumbColor = BgDark,
+                        checkedTrackColor = AccentGold,
+                        uncheckedThumbColor = TextSecondary,
+                        uncheckedTrackColor = SurfaceElevated
+                    )
+                )
+            }
+
             // Compact Folder-Style List of API Sources (tap row to expand & update)
             Text(
                 text = "Danh sách nguồn (${apiSources.size}) — bấm để chỉnh sửa",

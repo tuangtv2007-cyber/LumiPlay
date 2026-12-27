@@ -41,6 +41,15 @@ class LocalStore(context: Context) {
     private val _lastSyncTime = MutableStateFlow(prefs.getString(KEY_LAST_SYNC_TEXT, "") ?: "")
     val lastSyncTime: StateFlow<String> = _lastSyncTime.asStateFlow()
 
+    private val _dohEnabled = MutableStateFlow(prefs.getBoolean(KEY_DOH_ENABLED, true))
+    val dohEnabled: StateFlow<Boolean> = _dohEnabled.asStateFlow()
+
+    fun setDohEnabled(enabled: Boolean) {
+        _dohEnabled.value = enabled
+        VsmovApi.dohEnabled = enabled
+        prefs.edit().putBoolean(KEY_DOH_ENABLED, enabled).apply()
+    }
+
     fun todayDateKey(): String {
         return java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.getDefault())
             .format(java.util.Date())
@@ -67,6 +76,7 @@ class LocalStore(context: Context) {
     }
 
     fun applyActiveSourcesToClients() {
+        VsmovApi.dohEnabled = _dohEnabled.value
         val sources = _apiSources.value
         val vsmov = sources.firstOrNull { it.type == "vsmov" && it.enabled }
             ?: sources.firstOrNull { it.type == "vsmov" }
@@ -320,6 +330,7 @@ class LocalStore(context: Context) {
         private const val KEY_API_SOURCES = "api_sources_list"
         private const val KEY_LAST_SYNC_DATE = "last_sync_date"
         private const val KEY_LAST_SYNC_TEXT = "last_sync_text"
+        private const val KEY_DOH_ENABLED = "doh_cloudflare_enabled"
 
         fun normalizeBaseUrl(raw: String): String {
             var url = raw.trim()
