@@ -15,7 +15,10 @@ import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Text
+import androidx.compose.ui.window.Dialog
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -44,10 +47,11 @@ fun BrowseScreen(
     var activeMode by remember(mode) { mutableStateOf(mode) }
     var categories by remember { mutableStateOf<List<TaxonomyItem>>(emptyList()) }
     var countries by remember { mutableStateOf<List<TaxonomyItem>>(emptyList()) }
-    var selectedCategorySlug by remember { mutableStateOf("hanh-dong") }
+    var selectedCategorySlug by remember { mutableStateOf("") }
     var selectedCountrySlug by remember { mutableStateOf("") }
     var selectedYear by remember { mutableStateOf("") }
     var selectedStatus by remember { mutableStateOf("") } // "", "ongoing", "completed"
+    var selectedSort by remember { mutableStateOf("latest") } // "latest", "year", "name"
     var showFilterPanel by remember { mutableStateOf(false) }
     var movies by remember { mutableStateOf<List<MovieItem>>(emptyList()) }
     var currentPage by remember { mutableIntStateOf(1) }
@@ -59,12 +63,13 @@ fun BrowseScreen(
 
     suspend fun fetchPage(targetMode: BrowseMode, catSlug: String, countrySlug: String, page: Int): Pair<List<MovieItem>, Int> {
         val resp = when {
+            catSlug.isNotBlank() -> VsmovApi.instance.getMoviesByCategory(catSlug, page)
             countrySlug.isNotBlank() -> VsmovApi.instance.getMoviesByCountry(countrySlug, page)
             targetMode == BrowseMode.MOVIES -> VsmovApi.instance.getMovieList("phim-le", page)
             targetMode == BrowseMode.SERIES -> VsmovApi.instance.getMovieList("phim-bo", page)
             targetMode == BrowseMode.TRENDING -> VsmovApi.instance.getMovieList("thinh-hanh", page)
             targetMode == BrowseMode.ALL -> VsmovApi.instance.getMovieList("phim-moi-cap-nhat", page)
-            else -> VsmovApi.instance.getMoviesByCategory(catSlug, page)
+            else -> VsmovApi.instance.getMoviesByCategory("hanh-dong", page)
         }
         var items = resp.items.distinctBy { it.slug }
         if (selectedYear.isNotBlank()) {
@@ -74,6 +79,11 @@ fun BrowseScreen(
             items = items.filter { it.episodeCurrent.orEmpty().contains("Full", ignoreCase = true) || it.episodeCurrent.orEmpty().contains("Hoàn", ignoreCase = true) }
         } else if (selectedStatus == "ongoing") {
             items = items.filter { it.episodeCurrent.orEmpty().contains("Tập", ignoreCase = true) && !it.episodeCurrent.orEmpty().contains("Hoàn", ignoreCase = true) }
+        }
+        items = when (selectedSort) {
+            "year" -> items.sortedByDescending { it.year ?: 0 }
+            "name" -> items.sortedBy { it.name.lowercase() }
+            else -> items
         }
         return items to (resp.pagination?.totalPages ?: 1)
     }
@@ -88,11 +98,11 @@ fun BrowseScreen(
     }
 
     // Reset to page 1 when switching mode or filters
-    LaunchedEffect(activeMode, selectedCategorySlug, selectedCountrySlug, selectedYear, selectedStatus) {
+    LaunchedEffect(activeMode, selectedCategorySlug, selectedCountrySlug, selectedYear, selectedStatus, selectedSort) {
         currentPage = 1
     }
 
-    LaunchedEffect(activeMode, selectedCategorySlug, selectedCountrySlug, selectedYear, selectedStatus, currentPage, retryTick) {
+    LaunchedEffect(activeMode, selectedCategorySlug, selectedCountrySlug, selectedYear, selectedStatus, selectedSort, currentPage, retryTick) {
         isLoading = true
         errorMsg = null
         try {
@@ -162,48 +172,79 @@ fun BrowseScreen(
         }
 
         if (showFilterPanel) {
-            Spacer(modifier = Modifier.height(8.dp))
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = hPad)
-                    .clip(RoundedCornerShape(12.dp))
-                    .background(SurfaceDark)
-                    .border(1.dp, Color.White.copy(alpha = 0.08f), RoundedCornerShape(12.dp))
-                    .padding(10.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                // Country row
-                Text("Quốc gia", color = TextSecondary, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
-                LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    item {
-                        FilterChipItem(label = "Tất cả", selected = selectedCountrySlug.isBlank(), onClick = { selectedCountrySlug = "" })
+            var draftCat by remember(showFilterPanel) { mutableStateOf(selectedCategorySlug) }
+            var draftCountry by remember(showFilterPanel) { mutableStateOf(selectedCountrySlug) }
+            var draftYear by remember(showFilterPanel) { mutableStateOf(selectedYear) }
+            var draftStatus by remember(showFilterPanel) { mutableStateOf(selectedStatus) }
+            var draftSort by remember(showFilterPanel) { mutableStateOf(selectedSort) }
+
+            val catOptions = remember(categories) { listOf("" to "Tất cả thể loại") + categories.map { it.slug to it.name } }
+            val countryOptions = remember(countries) { listOf("" to "Tất cả quốc gia") + countries.map { it.slug to it.name } }
+            val yearOptions = remember { listOf("" to "Tất cả năm") + (2026 downTo 1900).map { it.toString() to "Năm $it" } }
+            val statusOptions = remember { listOf("" to "Tất cả trạng thái", "ongoing" to "Đang chiếu", "completed" to "Đã hoàn tất") }
+            val sortOptions = remember { listOf("latest" to "Mới cập nhật", "year" to "Năm sản xuất", "name" to "Tên A → Z") }
+
+            Dialog(onDismissRequest = { showFilterPanel = false }) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(18.dp))
+                        .background(SurfaceDark)
+                        .border(1.dp, Color.White.copy(alpha = 0.12f), RoundedCornerShape(18.dp))
+                        .padding(18.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    Text("Bộ lọc phim", color = TextPrimary, fontSize = 18.sp, fontWeight = FontWeight.ExtraBold)
+                    Text("Lọc phim theo thể loại, quốc gia, năm và trạng thái.", color = TextSecondary, fontSize = 12.sp)
+
+                    FilterDropdownField("THỂ LOẠI", draftCat, catOptions) { draftCat = it }
+                    FilterDropdownField("QUỐC GIA", draftCountry, countryOptions) { draftCountry = it }
+                    FilterDropdownField("NĂM PHÁT HÀNH", draftYear, yearOptions) { draftYear = it }
+                    FilterDropdownField("TRẠNG THÁI", draftStatus, statusOptions) { draftStatus = it }
+                    FilterDropdownField("SẮP XẾP", draftSort, sortOptions) { draftSort = it }
+
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        modifier = Modifier.fillMaxWidth().padding(top = 4.dp)
+                    ) {
+                        Box(
+                            contentAlignment = Alignment.Center,
+                            modifier = Modifier
+                                .weight(1f)
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(SurfaceElevated)
+                                .border(1.dp, Color.White.copy(alpha = 0.12f), RoundedCornerShape(12.dp))
+                                .clickable {
+                                    selectedCategorySlug = ""
+                                    selectedCountrySlug = ""
+                                    selectedYear = ""
+                                    selectedStatus = ""
+                                    selectedSort = "latest"
+                                    showFilterPanel = false
+                                }
+                                .padding(vertical = 11.dp)
+                        ) {
+                            Text("↺ Xóa lọc", color = TextPrimary, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                        }
+                        Box(
+                            contentAlignment = Alignment.Center,
+                            modifier = Modifier
+                                .weight(1f)
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(AccentGold)
+                                .clickable {
+                                    selectedCategorySlug = draftCat
+                                    selectedCountrySlug = draftCountry
+                                    selectedYear = draftYear
+                                    selectedStatus = draftStatus
+                                    selectedSort = draftSort
+                                    showFilterPanel = false
+                                }
+                                .padding(vertical = 11.dp)
+                        ) {
+                            Text("✓ Áp dụng", color = BgDark, fontSize = 13.sp, fontWeight = FontWeight.ExtraBold)
+                        }
                     }
-                    items(countries) { c ->
-                        FilterChipItem(
-                            label = c.name,
-                            selected = selectedCountrySlug == c.slug,
-                            onClick = { selectedCountrySlug = c.slug }
-                        )
-                    }
-                }
-                // Year row (2026 down to 1900)
-                Text("Năm phát hành (2026 → 1900)", color = TextSecondary, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
-                val years = remember { (2026 downTo 1900).map { it.toString() } }
-                LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    item {
-                        FilterChipItem(label = "Tất cả", selected = selectedYear.isBlank(), onClick = { selectedYear = "" })
-                    }
-                    items(years) { y ->
-                        FilterChipItem(label = y, selected = selectedYear == y, onClick = { selectedYear = y })
-                    }
-                }
-                // Status row
-                Text("Trạng thái", color = TextSecondary, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    FilterChipItem(label = "Tất cả", selected = selectedStatus.isBlank(), onClick = { selectedStatus = "" })
-                    FilterChipItem(label = "Đang chiếu", selected = selectedStatus == "ongoing", onClick = { selectedStatus = "ongoing" })
-                    FilterChipItem(label = "Đã hoàn tất", selected = selectedStatus == "completed", onClick = { selectedStatus = "completed" })
                 }
             }
         }
@@ -447,5 +488,64 @@ private fun PageNumberBox(
             fontSize = 12.sp,
             fontWeight = if (selected || focused) FontWeight.Bold else FontWeight.Medium
         )
+    }
+}
+
+@Composable
+private fun FilterDropdownField(
+    title: String,
+    selectedValue: String,
+    options: List<Pair<String, String>>,
+    onSelect: (String) -> Unit
+) {
+    var expanded by remember { mutableStateOf(false) }
+    val selectedLabel = options.firstOrNull { it.first == selectedValue }?.second ?: options.firstOrNull()?.second.orEmpty()
+
+    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Text(text = title, color = TextSecondary, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+        Box {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(BgDark)
+                    .border(
+                        1.dp,
+                        if (expanded) AccentGold else Color.White.copy(alpha = 0.14f),
+                        RoundedCornerShape(10.dp)
+                    )
+                    .clickable { expanded = true }
+                    .padding(horizontal = 12.dp, vertical = 10.dp)
+            ) {
+                Text(text = selectedLabel, color = TextPrimary, fontSize = 13.sp, maxLines = 1)
+                Text(text = "▼", color = AccentGold, fontSize = 11.sp)
+            }
+            DropdownMenu(
+                expanded = expanded,
+                onDismissRequest = { expanded = false },
+                modifier = Modifier
+                    .background(SurfaceElevated)
+                    .heightIn(max = 260.dp)
+            ) {
+                options.forEach { (value, label) ->
+                    DropdownMenuItem(
+                        text = {
+                            Text(
+                                text = label,
+                                color = if (value == selectedValue) AccentGold else TextPrimary,
+                                fontSize = 13.sp,
+                                fontWeight = if (value == selectedValue) FontWeight.Bold else FontWeight.Normal
+                            )
+                        },
+                        onClick = {
+                            onSelect(value)
+                            expanded = false
+                        }
+                    )
+                }
+            }
+        }
     }
 }
