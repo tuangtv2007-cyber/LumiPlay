@@ -29,6 +29,9 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.platform.LocalContext
+import com.personal.vsmovtv.data.api.AppUpdater
+import com.personal.vsmovtv.data.api.UpdateInfo
 import com.personal.vsmovtv.data.api.VsmovApi
 import com.personal.vsmovtv.data.local.LocalStore
 import com.personal.vsmovtv.data.model.ApiSourceConfig
@@ -282,6 +285,90 @@ fun SettingsScreen(localStore: LocalStore) {
                         uncheckedTrackColor = SurfaceElevated
                     )
                 )
+            }
+
+            // Compact In-App Update Card (so users who tapped "Để sau" can update anytime)
+            val context = LocalContext.current
+            val currentVer = remember {
+                runCatching { context.packageManager.getPackageInfo(context.packageName, 0).versionName ?: "7.0.2" }
+                    .getOrDefault("7.0.2")
+            }
+            var checkingUpdate by remember { mutableStateOf(false) }
+            var foundUpdate by remember { mutableStateOf<UpdateInfo?>(null) }
+            var updateStatusText by remember { mutableStateOf<String?>(null) }
+            var downloadingUpd by remember { mutableStateOf(false) }
+            var updProgress by remember { mutableIntStateOf(0) }
+
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth(cardWidthFraction)
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(SurfaceDark)
+                    .border(1.dp, Color.White.copy(alpha = 0.08f), RoundedCornerShape(10.dp))
+                    .padding(horizontal = 12.dp, vertical = 10.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
+                        Text(
+                            text = "Cập nhật ứng dụng (v$currentVer)",
+                            color = TextPrimary,
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                        Text(
+                            text = updateStatusText ?: "Kiểm tra & cài phiên bản LumiPlay mới nhất",
+                            color = if (foundUpdate != null) AccentGold else TextSecondary,
+                            fontSize = 11.sp
+                        )
+                    }
+                    CompactSettingsBtn(
+                        label = when {
+                            downloadingUpd -> "$updProgress%"
+                            foundUpdate != null -> "Cập nhật"
+                            checkingUpdate -> "Đang kiểm..."
+                            else -> "Kiểm tra"
+                        },
+                        isPrimary = foundUpdate != null,
+                        onClick = {
+                            if (downloadingUpd || checkingUpdate) return@CompactSettingsBtn
+                            val pending = foundUpdate
+                            if (pending != null) {
+                                downloadingUpd = true
+                                updProgress = 0
+                                updateStatusText = "Đang tải bản ${pending.versionName}..."
+                                scope.launch {
+                                    val res = AppUpdater.downloadAndInstall(context, pending.apkUrl) { pct ->
+                                        updProgress = pct
+                                    }
+                                    downloadingUpd = false
+                                    if (res.isFailure) {
+                                        updateStatusText = "Lỗi tải: ${res.exceptionOrNull()?.localizedMessage ?: "Thử lại"}"
+                                    } else {
+                                        updateStatusText = "Đã tải xong! Bấm Cài đặt để cập nhật."
+                                    }
+                                }
+                            } else {
+                                checkingUpdate = true
+                                updateStatusText = "Đang kiểm tra bản mới trên GitHub..."
+                                scope.launch {
+                                    val info = AppUpdater.checkLatestRelease(currentVer)
+                                    checkingUpdate = false
+                                    foundUpdate = info
+                                    updateStatusText = if (info != null) {
+                                        "Đã có bản mới ${info.versionName}! Bấm Cập nhật."
+                                    } else {
+                                        "Bạn đang dùng phiên bản mới nhất!"
+                                    }
+                                }
+                            }
+                        }
+                    )
+                }
             }
 
             // Compact Folder-Style List of API Sources (tap row to expand & update)
