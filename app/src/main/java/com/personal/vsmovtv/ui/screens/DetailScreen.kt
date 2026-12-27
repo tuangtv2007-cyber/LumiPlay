@@ -44,6 +44,9 @@ import com.personal.vsmovtv.data.model.EpisodeServer
 import com.personal.vsmovtv.data.model.FavoriteItem
 import com.personal.vsmovtv.data.model.MovieDetail
 import com.personal.vsmovtv.ui.theme.*
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 @Composable
 fun DetailScreen(
@@ -117,7 +120,13 @@ fun DetailScreen(
                 }
             }
 
-            // Clean title & slug for cross-source matching (try direct slug FIRST, then title / originName search)
+            if (savedProgress != null && savedProgress.serverIndex in servers.indices) {
+                selectedServer = savedProgress.serverIndex
+            }
+            // Show page IMMEDIATELY once primary source loads!
+            isLoading = false
+
+            // Clean title & slug for parallel cross-source matching (N1-N6 simultaneously)
             val rawName = detail?.name.orEmpty()
             val searchKey = rawName
                 .replace(Regex("^(Xem\\s+phim|Phim)\\s+", RegexOption.IGNORE_CASE), "")
@@ -128,85 +137,106 @@ fun DetailScreen(
                 .trim()
             val originKey = detail?.originName?.substringBefore("(")?.replace(":", " ")?.trim().orEmpty()
             val targetSlug = detail?.slug?.ifBlank { slug } ?: slug
+            val year = detail?.year ?: 0
+            val yearSlug = if (year > 0 && !targetSlug.endsWith("-$year")) "$targetSlug-$year" else ""
 
             if (searchKey.isNotBlank() || targetSlug.isNotBlank()) {
                 if (vsmovServers.isEmpty()) {
-                    val direct = runCatching { VsmovApi.instance.getMovieDetail(targetSlug) }.getOrNull()
-                    val vsDetail = if (direct != null && direct.episodes.isNotEmpty()) direct else {
-                        val found = runCatching { VsmovApi.instance.searchMovies(searchKey, 1).items.firstOrNull() }.getOrNull()
-                        if (found != null) runCatching { VsmovApi.instance.getMovieDetail(found.slug) }.getOrNull() else null
-                    }
-                    if (vsDetail != null && vsDetail.episodes.isNotEmpty()) {
-                        vsmovServers = vsDetail.episodes
-                        if (vsDetail.movie != null) detail = vsDetail.movie
-                        activeSource = "vsmov"
-                        servers = vsDetail.episodes
+                    launch(Dispatchers.IO) {
+                        val direct = runCatching { VsmovApi.instance.getMovieDetail(targetSlug) }.getOrNull()
+                        val vsDetail = if (direct != null && direct.episodes.isNotEmpty()) direct else {
+                            val found = runCatching { VsmovApi.instance.searchMovies(searchKey, 1).items.firstOrNull() }.getOrNull()
+                            if (found != null) runCatching { VsmovApi.instance.getMovieDetail(found.slug) }.getOrNull() else null
+                        }
+                        if (vsDetail != null && vsDetail.episodes.isNotEmpty()) {
+                            withContext(Dispatchers.Main) {
+                                vsmovServers = vsDetail.episodes
+                                if (servers.isEmpty()) {
+                                    activeSource = "vsmov"
+                                    servers = vsDetail.episodes
+                                }
+                            }
+                        }
                     }
                 }
                 if (phimapiServers.isEmpty()) {
-                    val (_, directEps) = runCatching { PhimApi.fetchDetailAndEpisodes(targetSlug) }.getOrDefault(null to emptyList())
-                    if (directEps.isNotEmpty()) {
-                        phimapiServers = directEps
-                    } else {
-                        val found = runCatching {
-                            PhimApi.searchMovies(searchKey, 5).firstOrNull()
-                                ?: originKey.takeIf { it.isNotBlank() }?.let { PhimApi.searchMovies(it, 5).firstOrNull() }
-                        }.getOrNull()
-                        if (found != null) {
-                            val (_, phimEps) = runCatching { PhimApi.fetchDetailAndEpisodes(found.slug) }.getOrDefault(null to emptyList())
-                            if (phimEps.isNotEmpty()) phimapiServers = phimEps
+                    launch(Dispatchers.IO) {
+                        val (_, directEps) = runCatching { PhimApi.fetchDetailAndEpisodes(targetSlug) }.getOrDefault(null to emptyList())
+                        val eps = when {
+                            directEps.isNotEmpty() -> directEps
+                            yearSlug.isNotBlank() -> runCatching { PhimApi.fetchDetailAndEpisodes(yearSlug).second }.getOrDefault(emptyList())
+                            else -> emptyList()
+                        }.ifEmpty {
+                            val found = runCatching {
+                                PhimApi.searchMovies(searchKey, 5).firstOrNull()
+                                    ?: originKey.takeIf { it.isNotBlank() }?.let { PhimApi.searchMovies(it, 5).firstOrNull() }
+                            }.getOrNull()
+                            if (found != null) runCatching { PhimApi.fetchDetailAndEpisodes(found.slug).second }.getOrDefault(emptyList()) else emptyList()
                         }
+                        if (eps.isNotEmpty()) withContext(Dispatchers.Main) { phimapiServers = eps }
                     }
                 }
                 if (nguoncServers.isEmpty()) {
-                    val (_, directEps) = runCatching { NguoncApi.fetchDetailAndEpisodes(targetSlug) }.getOrDefault(null to emptyList())
-                    if (directEps.isNotEmpty()) {
-                        nguoncServers = directEps
-                    } else {
-                        val found = runCatching {
-                            NguoncApi.searchMovies(searchKey).firstOrNull()
-                                ?: originKey.takeIf { it.isNotBlank() }?.let { NguoncApi.searchMovies(it).firstOrNull() }
-                        }.getOrNull()
-                        if (found != null) {
-                            val (_, ncEps) = runCatching { NguoncApi.fetchDetailAndEpisodes(found.slug) }.getOrDefault(null to emptyList())
-                            if (ncEps.isNotEmpty()) nguoncServers = ncEps
+                    launch(Dispatchers.IO) {
+                        val (_, directEps) = runCatching { NguoncApi.fetchDetailAndEpisodes(targetSlug) }.getOrDefault(null to emptyList())
+                        val eps = when {
+                            directEps.isNotEmpty() -> directEps
+                            yearSlug.isNotBlank() -> runCatching { NguoncApi.fetchDetailAndEpisodes(yearSlug).second }.getOrDefault(emptyList())
+                            else -> emptyList()
+                        }.ifEmpty {
+                            val found = runCatching {
+                                NguoncApi.searchMovies(searchKey).firstOrNull()
+                                    ?: originKey.takeIf { it.isNotBlank() }?.let { NguoncApi.searchMovies(it).firstOrNull() }
+                            }.getOrNull()
+                            if (found != null) runCatching { NguoncApi.fetchDetailAndEpisodes(found.slug).second }.getOrDefault(emptyList()) else emptyList()
                         }
+                        if (eps.isNotEmpty()) withContext(Dispatchers.Main) { nguoncServers = eps }
                     }
                 }
                 if (motphimServers.isEmpty()) {
-                    val (_, directEps) = runCatching { MotphimApi.fetchDetailAndEpisodes(targetSlug) }.getOrDefault(null to emptyList())
-                    if (directEps.isNotEmpty()) {
-                        motphimServers = directEps
-                    } else {
-                        val found = runCatching { MotphimApi.searchMovies(searchKey).firstOrNull() }.getOrNull()
-                        if (found != null) {
-                            val (_, mpEps) = runCatching { MotphimApi.fetchDetailAndEpisodes(found.slug) }.getOrDefault(null to emptyList())
-                            if (mpEps.isNotEmpty()) motphimServers = mpEps
+                    launch(Dispatchers.IO) {
+                        val (_, directEps) = runCatching { MotphimApi.fetchDetailAndEpisodes(targetSlug) }.getOrDefault(null to emptyList())
+                        val eps = when {
+                            directEps.isNotEmpty() -> directEps
+                            yearSlug.isNotBlank() -> runCatching { MotphimApi.fetchDetailAndEpisodes(yearSlug).second }.getOrDefault(emptyList())
+                            else -> emptyList()
+                        }.ifEmpty {
+                            val found = runCatching {
+                                MotphimApi.searchMovies(searchKey).firstOrNull()
+                                    ?: originKey.takeIf { it.isNotBlank() }?.let { MotphimApi.searchMovies(it).firstOrNull() }
+                            }.getOrNull()
+                            if (found != null) runCatching { MotphimApi.fetchDetailAndEpisodes(found.slug).second }.getOrDefault(emptyList()) else emptyList()
                         }
+                        if (eps.isNotEmpty()) withContext(Dispatchers.Main) { motphimServers = eps }
                     }
                 }
                 if (cobephimServers.isEmpty()) {
-                    val found = runCatching { CobephimApi.instance.searchMovies(searchKey).result.firstOrNull() }.getOrNull()
-                    if (found != null) {
-                        val (_, cobeEps) = runCatching { CobephimApi.fetchDetailAndEpisodes(found.slug) }.getOrDefault(null to emptyList())
-                        if (cobeEps.isNotEmpty()) cobephimServers = cobeEps
+                    launch(Dispatchers.IO) {
+                        val (_, directEps) = runCatching { CobephimApi.fetchDetailAndEpisodes(targetSlug) }.getOrDefault(null to emptyList())
+                        val eps = directEps.ifEmpty {
+                            val found = runCatching {
+                                CobephimApi.instance.searchMovies(searchKey).result.firstOrNull()
+                                    ?: originKey.takeIf { it.isNotBlank() }?.let { CobephimApi.instance.searchMovies(it).result.firstOrNull() }
+                            }.getOrNull()
+                            if (found != null) runCatching { CobephimApi.fetchDetailAndEpisodes(found.slug).second }.getOrDefault(emptyList()) else emptyList()
+                        }
+                        if (eps.isNotEmpty()) withContext(Dispatchers.Main) { cobephimServers = eps }
                     }
                 }
                 if (mephimServers.isEmpty()) {
-                    val found = runCatching {
-                        MephimApi.searchMovies(searchKey).firstOrNull()
-                            ?: originKey.takeIf { it.isNotBlank() }?.let { MephimApi.searchMovies(it).firstOrNull() }
-                            ?: originKey.substringAfter(":").trim().takeIf { it.length >= 4 }?.let { MephimApi.searchMovies(it).firstOrNull() }
-                    }.getOrNull()
-                    if (found != null) {
-                        val (_, meEps) = runCatching { MephimApi.fetchDetailAndEpisodes(found.slug) }.getOrDefault(null to emptyList())
-                        if (meEps.isNotEmpty()) mephimServers = meEps
+                    launch(Dispatchers.IO) {
+                        val (_, directEps) = runCatching { MephimApi.fetchDetailAndEpisodes(targetSlug) }.getOrDefault(null to emptyList())
+                        val eps = directEps.ifEmpty {
+                            val found = runCatching {
+                                MephimApi.searchMovies(searchKey).firstOrNull()
+                                    ?: originKey.takeIf { it.isNotBlank() }?.let { MephimApi.searchMovies(it).firstOrNull() }
+                                    ?: originKey.substringAfter(":").trim().takeIf { it.length >= 4 }?.let { MephimApi.searchMovies(it).firstOrNull() }
+                            }.getOrNull()
+                            if (found != null) runCatching { MephimApi.fetchDetailAndEpisodes(found.slug).second }.getOrDefault(emptyList()) else emptyList()
+                        }
+                        if (eps.isNotEmpty()) withContext(Dispatchers.Main) { mephimServers = eps }
                     }
                 }
-            }
-
-            if (savedProgress != null && savedProgress.serverIndex in servers.indices) {
-                selectedServer = savedProgress.serverIndex
             }
         } catch (_: Exception) {
         } finally {
