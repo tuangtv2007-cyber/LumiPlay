@@ -43,7 +43,12 @@ fun BrowseScreen(
     val isTv = LocalIsTv.current
     var activeMode by remember(mode) { mutableStateOf(mode) }
     var categories by remember { mutableStateOf<List<TaxonomyItem>>(emptyList()) }
+    var countries by remember { mutableStateOf<List<TaxonomyItem>>(emptyList()) }
     var selectedCategorySlug by remember { mutableStateOf("hanh-dong") }
+    var selectedCountrySlug by remember { mutableStateOf("") }
+    var selectedYear by remember { mutableStateOf("") }
+    var selectedStatus by remember { mutableStateOf("") } // "", "ongoing", "completed"
+    var showFilterPanel by remember { mutableStateOf(false) }
     var movies by remember { mutableStateOf<List<MovieItem>>(emptyList()) }
     var currentPage by remember { mutableIntStateOf(1) }
     var totalPages by remember { mutableIntStateOf(1) }
@@ -52,45 +57,52 @@ fun BrowseScreen(
     var errorMsg by remember { mutableStateOf<String?>(null) }
     var retryTick by remember { mutableIntStateOf(0) }
 
-    suspend fun fetchPage(targetMode: BrowseMode, catSlug: String, page: Int): Pair<List<MovieItem>, Int> {
-        val resp = when (targetMode) {
-            BrowseMode.MOVIES -> VsmovApi.instance.getMovieList("phim-le", page)
-            BrowseMode.SERIES -> VsmovApi.instance.getMovieList("phim-bo", page)
-            BrowseMode.TRENDING -> VsmovApi.instance.getMovieList("thinh-hanh", page)
-            BrowseMode.ALL -> VsmovApi.instance.getMovieList("phim-moi-cap-nhat", page)
-            BrowseMode.CATEGORIES -> VsmovApi.instance.getMoviesByCategory(catSlug, page)
+    suspend fun fetchPage(targetMode: BrowseMode, catSlug: String, countrySlug: String, page: Int): Pair<List<MovieItem>, Int> {
+        val resp = when {
+            countrySlug.isNotBlank() -> VsmovApi.instance.getMoviesByCountry(countrySlug, page)
+            targetMode == BrowseMode.MOVIES -> VsmovApi.instance.getMovieList("phim-le", page)
+            targetMode == BrowseMode.SERIES -> VsmovApi.instance.getMovieList("phim-bo", page)
+            targetMode == BrowseMode.TRENDING -> VsmovApi.instance.getMovieList("thinh-hanh", page)
+            targetMode == BrowseMode.ALL -> VsmovApi.instance.getMovieList("phim-moi-cap-nhat", page)
+            else -> VsmovApi.instance.getMoviesByCategory(catSlug, page)
         }
-        return resp.items.distinctBy { it.slug } to (resp.pagination?.totalPages ?: 1)
+        var items = resp.items.distinctBy { it.slug }
+        if (selectedYear.isNotBlank()) {
+            items = items.filter { it.year?.toString() == selectedYear }
+        }
+        if (selectedStatus == "completed") {
+            items = items.filter { it.episodeCurrent.orEmpty().contains("Full", ignoreCase = true) || it.episodeCurrent.orEmpty().contains("Hoàn", ignoreCase = true) }
+        } else if (selectedStatus == "ongoing") {
+            items = items.filter { it.episodeCurrent.orEmpty().contains("Tập", ignoreCase = true) && !it.episodeCurrent.orEmpty().contains("Hoàn", ignoreCase = true) }
+        }
+        return items to (resp.pagination?.totalPages ?: 1)
     }
 
-    LaunchedEffect(activeMode) {
-        if (activeMode == BrowseMode.CATEGORIES && categories.isEmpty()) {
-            try {
-                categories = VsmovApi.instance.getCategories().data?.items.orEmpty()
-                if (categories.isNotEmpty() && categories.none { it.slug == selectedCategorySlug }) {
-                    selectedCategorySlug = categories.first().slug
-                }
-            } catch (_: Exception) {
-            }
+    LaunchedEffect(Unit) {
+        if (categories.isEmpty()) {
+            runCatching { categories = VsmovApi.instance.getCategories().data?.items.orEmpty() }
+        }
+        if (countries.isEmpty()) {
+            runCatching { countries = VsmovApi.instance.getCountries().data?.items.orEmpty() }
         }
     }
 
-    // Reset to page 1 when switching mode or category
-    LaunchedEffect(activeMode, selectedCategorySlug) {
+    // Reset to page 1 when switching mode or filters
+    LaunchedEffect(activeMode, selectedCategorySlug, selectedCountrySlug, selectedYear, selectedStatus) {
         currentPage = 1
     }
 
-    LaunchedEffect(activeMode, selectedCategorySlug, currentPage, retryTick) {
+    LaunchedEffect(activeMode, selectedCategorySlug, selectedCountrySlug, selectedYear, selectedStatus, currentPage, retryTick) {
         isLoading = true
         errorMsg = null
         try {
             val (items, pages) = kotlinx.coroutines.withTimeout(12_000L) {
-                fetchPage(activeMode, selectedCategorySlug, currentPage)
+                fetchPage(activeMode, selectedCategorySlug, selectedCountrySlug, currentPage)
             }
             movies = items
             totalPages = pages.coerceAtLeast(1)
             if (items.isEmpty()) {
-                errorMsg = "Không có phim nào trong mục này."
+                errorMsg = "Không có phim nào khớp bộ lọc này."
             }
         } catch (e: Exception) {
             movies = emptyList()
@@ -115,13 +127,86 @@ fun BrowseScreen(
             .statusBarsPadding()
             .padding(top = 14.dp)
     ) {
-        Text(
-            text = "Khám Phá",
-            color = TextPrimary,
-            fontSize = if (isTv) 22.sp else 19.sp,
-            fontWeight = FontWeight.Bold,
-            modifier = Modifier.padding(horizontal = hPad)
-        )
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = hPad)
+        ) {
+            Text(
+                text = "Khám Phá",
+                color = TextPrimary,
+                fontSize = if (isTv) 22.sp else 19.sp,
+                fontWeight = FontWeight.Bold
+            )
+            val hasFilter = selectedCountrySlug.isNotBlank() || selectedYear.isNotBlank() || selectedStatus.isNotBlank()
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (hasFilter) {
+                    FilterChipItem(
+                        label = "Xóa lọc",
+                        selected = false,
+                        onClick = {
+                            selectedCountrySlug = ""
+                            selectedYear = ""
+                            selectedStatus = ""
+                        }
+                    )
+                }
+                FilterChipItem(
+                    label = if (showFilterPanel) "Ẩn bộ lọc ▲" else "Bộ lọc ▼",
+                    selected = showFilterPanel || hasFilter,
+                    onClick = { showFilterPanel = !showFilterPanel }
+                )
+            }
+        }
+
+        if (showFilterPanel) {
+            Spacer(modifier = Modifier.height(8.dp))
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = hPad)
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(SurfaceDark)
+                    .border(1.dp, Color.White.copy(alpha = 0.08f), RoundedCornerShape(12.dp))
+                    .padding(10.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                // Country row
+                Text("Quốc gia", color = TextSecondary, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+                LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    item {
+                        FilterChipItem(label = "Tất cả", selected = selectedCountrySlug.isBlank(), onClick = { selectedCountrySlug = "" })
+                    }
+                    items(countries) { c ->
+                        FilterChipItem(
+                            label = c.name,
+                            selected = selectedCountrySlug == c.slug,
+                            onClick = { selectedCountrySlug = c.slug }
+                        )
+                    }
+                }
+                // Year row (2026 down to 1900)
+                Text("Năm phát hành (2026 → 1900)", color = TextSecondary, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+                val years = remember { (2026 downTo 1900).map { it.toString() } }
+                LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    item {
+                        FilterChipItem(label = "Tất cả", selected = selectedYear.isBlank(), onClick = { selectedYear = "" })
+                    }
+                    items(years) { y ->
+                        FilterChipItem(label = y, selected = selectedYear == y, onClick = { selectedYear = y })
+                    }
+                }
+                // Status row
+                Text("Trạng thái", color = TextSecondary, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    FilterChipItem(label = "Tất cả", selected = selectedStatus.isBlank(), onClick = { selectedStatus = "" })
+                    FilterChipItem(label = "Đang chiếu", selected = selectedStatus == "ongoing", onClick = { selectedStatus = "ongoing" })
+                    FilterChipItem(label = "Đã hoàn tất", selected = selectedStatus == "completed", onClick = { selectedStatus = "completed" })
+                }
+            }
+        }
 
         Spacer(modifier = Modifier.height(10.dp))
 
