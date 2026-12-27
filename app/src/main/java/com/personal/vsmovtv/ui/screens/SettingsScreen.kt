@@ -56,7 +56,7 @@ fun SettingsScreen(localStore: LocalStore) {
     suspend fun pingSource(src: ApiSourceConfig): Boolean = withContext(Dispatchers.IO) {
         try {
             val testUrl = when (src.type) {
-                "cobephim", "mephim" -> src.url
+                "cobephim", "mephim", "motphim" -> src.url
                 "kkphim" -> "${src.url.trimEnd('/')}/danh-sach/phim-moi-cap-nhat?page=1"
                 else -> "${src.url.trimEnd('/')}/api/danh-sach/phim-moi-cap-nhat?page=1"
             }
