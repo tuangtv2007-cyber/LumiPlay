@@ -20,6 +20,9 @@ import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -124,6 +127,10 @@ fun PlayerScreen(
     var subtitleSizeIndex by remember { mutableIntStateOf(1) } // 0=Nhỏ, 1=Vừa, 2=Lớn, 3=Rất lớn
     var showSubtitleBg by remember { mutableStateOf(true) }
     var showSettingsMenu by remember { mutableStateOf(false) }
+    var showEpisodePicker by remember { mutableStateOf(false) }
+    var autoNextEnabled by remember(movie.slug) { mutableStateOf(localStore.isAutoNextEnabled(movie.slug)) }
+    var showNextEpisodePrompt by remember { mutableStateOf(false) }
+    var nextCountdownSec by remember { mutableIntStateOf(5) }
     var resizeMode by remember { mutableIntStateOf(AspectRatioFrameLayout.RESIZE_MODE_FIT) }
     var cinemaMode by remember { mutableStateOf(false) }
     var playbackSpeed by remember { mutableFloatStateOf(1.0f) }
@@ -301,8 +308,8 @@ fun PlayerScreen(
             override fun onPlaybackStateChanged(state: Int) {
                 if (state == Player.STATE_ENDED) {
                     if (episodeIndex + 1 < currentEpisodes.size) {
-                        pendingSeekMs = 0L
-                        episodeIndex += 1
+                        nextCountdownSec = 5
+                        showNextEpisodePrompt = true
                     }
                 }
             }
@@ -342,6 +349,21 @@ fun PlayerScreen(
             }
             tick++
             delay(500L)
+        }
+    }
+
+    // Countdown for auto-next episode when episode ends
+    LaunchedEffect(showNextEpisodePrompt, autoNextEnabled) {
+        if (showNextEpisodePrompt && autoNextEnabled) {
+            while (nextCountdownSec > 0) {
+                delay(1000L)
+                nextCountdownSec -= 1
+            }
+            if (showNextEpisodePrompt && episodeIndex + 1 < currentEpisodes.size) {
+                showNextEpisodePrompt = false
+                pendingSeekMs = 0L
+                episodeIndex += 1
+            }
         }
     }
 
@@ -817,11 +839,22 @@ fun PlayerScreen(
 
                         Spacer(modifier = Modifier.weight(1f))
 
-                        // Right-side YouTube icon cluster: CC | Settings | Aspect Ratio
+                        // Right-side YouTube icon cluster: Episodes | CC | Settings | Aspect Ratio
                         Row(
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
+                            if (currentEpisodes.size > 1) {
+                                YtIconButton(
+                                    icon = Icons.Default.PlaylistPlay,
+                                    contentDesc = "Chọn tập",
+                                    active = showEpisodePicker,
+                                    onClick = {
+                                        showEpisodePicker = !showEpisodePicker
+                                        if (showEpisodePicker) showSettingsMenu = false
+                                    }
+                                )
+                            }
                             YtIconButton(
                                 icon = Icons.Default.Subtitles,
                                 contentDesc = "Phụ đề",
@@ -838,7 +871,10 @@ fun PlayerScreen(
                                 icon = Icons.Default.Settings,
                                 contentDesc = "Cài đặt",
                                 active = showSettingsMenu,
-                                onClick = { showSettingsMenu = !showSettingsMenu }
+                                onClick = {
+                                    showSettingsMenu = !showSettingsMenu
+                                    if (showSettingsMenu) showEpisodePicker = false
+                                }
                             )
                             YtIconButton(
                                 icon = Icons.Default.OpenInFull,
@@ -936,6 +972,14 @@ fun PlayerScreen(
                             }
                         )
                         PlayerSettingRow(
+                            label = "Tự chuyển tập",
+                            value = if (autoNextEnabled) "Bật" else "Tắt",
+                            onClick = {
+                                autoNextEnabled = !autoNextEnabled
+                                localStore.setAutoNextEnabled(movie.slug, autoNextEnabled)
+                            }
+                        )
+                        PlayerSettingRow(
                             label = "Chế độ Rạp phim",
                             value = if (cinemaMode) "Bật" else "Tắt",
                             onClick = {
@@ -952,6 +996,126 @@ fun PlayerScreen(
                                 }
                             }
                         )
+                    }
+                }
+
+                // Floating In-Player Episode Picker Panel
+                AnimatedVisibility(
+                    visible = showEpisodePicker && currentEpisodes.size > 1,
+                    enter = fadeIn(),
+                    exit = fadeOut(),
+                    modifier = Modifier
+                        .align(Alignment.BottomEnd)
+                        .padding(end = 20.dp, bottom = 74.dp)
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .width(270.dp)
+                            .heightIn(max = 220.dp)
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(Color(0xEE141722))
+                            .border(1.dp, Color.White.copy(alpha = 0.14f), RoundedCornerShape(12.dp))
+                            .padding(10.dp)
+                    ) {
+                        Text(
+                            text = "Chọn tập (${currentEpisodes.size})",
+                            color = AccentGold,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Bold,
+                            modifier = Modifier.padding(bottom = 8.dp)
+                        )
+                        LazyVerticalGrid(
+                            columns = GridCells.Fixed(4),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            itemsIndexed(currentEpisodes) { idx, ep ->
+                                val isCurrent = idx == episodeIndex
+                                Box(
+                                    contentAlignment = Alignment.Center,
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(6.dp))
+                                        .background(if (isCurrent) AccentGold else SurfaceElevated)
+                                        .clickable {
+                                            showEpisodePicker = false
+                                            showNextEpisodePrompt = false
+                                            pendingSeekMs = 0L
+                                            episodeIndex = idx
+                                        }
+                                        .padding(vertical = 7.dp)
+                                ) {
+                                    Text(
+                                        text = ep.name,
+                                        color = if (isCurrent) BgDark else Color.White,
+                                        fontSize = 11.sp,
+                                        fontWeight = if (isCurrent) FontWeight.ExtraBold else FontWeight.Medium,
+                                        maxLines = 1
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        // Next Episode Countdown / Suggestion Card (shown when episode finishes)
+        val nextEp = currentEpisodes.getOrNull(episodeIndex + 1)
+        AnimatedVisibility(
+            visible = showNextEpisodePrompt && nextEp != null,
+            enter = fadeIn(),
+            exit = fadeOut(),
+            modifier = Modifier
+                .align(Alignment.BottomEnd)
+                .padding(end = 24.dp, bottom = 28.dp)
+        ) {
+            if (nextEp != null) {
+                Column(
+                    modifier = Modifier
+                        .width(240.dp)
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(Color(0xEE141722))
+                        .border(1.dp, AccentGold.copy(alpha = 0.6f), RoundedCornerShape(12.dp))
+                        .padding(12.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Text(
+                        text = if (autoNextEnabled) {
+                            "Tự chuyển Tập ${nextEp.name} sau ${nextCountdownSec}s"
+                        } else {
+                            "Đề xuất: Tập ${nextEp.name}"
+                        },
+                        color = TextPrimary,
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.Bold
+                    )
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Box(
+                            contentAlignment = Alignment.Center,
+                            modifier = Modifier
+                                .weight(1f)
+                                .clip(RoundedCornerShape(8.dp))
+                                .background(AccentGold)
+                                .clickable {
+                                    showNextEpisodePrompt = false
+                                    pendingSeekMs = 0L
+                                    episodeIndex += 1
+                                }
+                                .padding(vertical = 8.dp)
+                        ) {
+                            Text("Xem ngay", color = BgDark, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                        }
+                        Box(
+                            contentAlignment = Alignment.Center,
+                            modifier = Modifier
+                                .weight(1f)
+                                .clip(RoundedCornerShape(8.dp))
+                                .background(SurfaceElevated)
+                                .clickable { showNextEpisodePrompt = false }
+                                .padding(vertical = 8.dp)
+                        ) {
+                            Text(if (autoNextEnabled) "Hủy" else "Đóng", color = Color.White, fontSize = 12.sp)
+                        }
                     }
                 }
             }

@@ -211,6 +211,14 @@ class LocalStore(context: Context) {
         return _favorites.value.any { it.slug == slug }
     }
 
+    fun isAutoNextEnabled(slug: String): Boolean {
+        return prefs.getBoolean("auto_next_$slug", true)
+    }
+
+    fun setAutoNextEnabled(slug: String, enabled: Boolean) {
+        prefs.edit().putBoolean("auto_next_$slug", enabled).apply()
+    }
+
     fun toggleFavorite(item: FavoriteItem): Boolean {
         val current = _favorites.value.toMutableList()
         val exists = current.any { it.slug == item.slug }
