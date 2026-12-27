@@ -5,6 +5,7 @@ import com.google.gson.Gson
 import com.google.gson.reflect.TypeToken
 import com.personal.vsmovtv.data.api.CobephimApi
 import com.personal.vsmovtv.data.api.MephimApi
+import com.personal.vsmovtv.data.api.PhimApi
 import com.personal.vsmovtv.data.api.VsmovApi
 import com.personal.vsmovtv.data.model.ApiSourceConfig
 import com.personal.vsmovtv.data.model.FavoriteItem
@@ -72,6 +73,8 @@ class LocalStore(context: Context) {
             ?: sources.firstOrNull { it.type == "cobephim" }
         val mephim = sources.firstOrNull { it.type == "mephim" && it.enabled }
             ?: sources.firstOrNull { it.type == "mephim" }
+        val kkphim = sources.firstOrNull { it.type == "kkphim" && it.enabled }
+            ?: sources.firstOrNull { it.type == "kkphim" }
         if (vsmov != null) {
             _baseUrl.value = vsmov.url
             VsmovApi.updateBaseUrl(vsmov.url)
@@ -81,6 +84,9 @@ class LocalStore(context: Context) {
         }
         if (mephim != null) {
             MephimApi.updateWebUrl(mephim.url)
+        }
+        if (kkphim != null) {
+            PhimApi.updateBaseUrl(kkphim.url)
         }
     }
 
@@ -114,7 +120,7 @@ class LocalStore(context: Context) {
     }
 
     fun removeApiSource(id: String) {
-        if (id == "vsmov_default" || id == "cobephim_default" || id == "mephim_default") return
+        if (id == "vsmov_default" || id == "cobephim_default" || id == "mephim_default" || id == "kkphim_default") return
         val updated = _apiSources.value.filterNot { it.id == id }
         saveApiSources(updated)
     }
@@ -136,10 +142,15 @@ class LocalStore(context: Context) {
             val parsed: List<ApiSourceConfig>? = gson.fromJson(json, type)
             if (parsed.isNullOrEmpty()) {
                 defaultApiSources()
-            } else if (parsed.none { it.id == "mephim_default" }) {
-                parsed + ApiSourceConfig("mephim_default", "MePhim", DEFAULT_MEPHIM_URL, "mephim", true)
             } else {
-                parsed
+                var list = parsed
+                if (list.none { it.id == "mephim_default" }) {
+                    list = list + ApiSourceConfig("mephim_default", "MePhim", DEFAULT_MEPHIM_URL, "mephim", true)
+                }
+                if (list.none { it.id == "kkphim_default" }) {
+                    list = list + ApiSourceConfig("kkphim_default", "CineStream (KKPhim)", DEFAULT_KKPHIM_URL, "kkphim", true)
+                }
+                list
             }
         } catch (_: Exception) {
             defaultApiSources()
@@ -166,6 +177,13 @@ class LocalStore(context: Context) {
             name = "MePhim",
             url = DEFAULT_MEPHIM_URL,
             type = "mephim",
+            enabled = true
+        ),
+        ApiSourceConfig(
+            id = "kkphim_default",
+            name = "CineStream (KKPhim)",
+            url = DEFAULT_KKPHIM_URL,
+            type = "kkphim",
             enabled = true
         )
     )
@@ -277,6 +295,7 @@ class LocalStore(context: Context) {
         const val DEFAULT_BASE_URL = "https://vsmov.com/"
         const val DEFAULT_COBEPHIM_URL = "https://cobephim.help/"
         const val DEFAULT_MEPHIM_URL = "https://mephim.cc/"
+        const val DEFAULT_KKPHIM_URL = "https://phimapi.com/"
         private const val KEY_HISTORY = "watch_history"
         private const val KEY_FAVORITES = "favorites"
         private const val KEY_SEARCHES = "recent_searches"

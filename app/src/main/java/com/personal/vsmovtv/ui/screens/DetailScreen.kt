@@ -35,6 +35,7 @@ import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
 import com.personal.vsmovtv.data.api.CobephimApi
 import com.personal.vsmovtv.data.api.MephimApi
+import com.personal.vsmovtv.data.api.PhimApi
 import com.personal.vsmovtv.data.api.VsmovApi
 import com.personal.vsmovtv.data.local.LocalStore
 import com.personal.vsmovtv.data.model.EpisodeServer
@@ -54,6 +55,7 @@ fun DetailScreen(
     var servers by remember { mutableStateOf<List<EpisodeServer>>(emptyList()) }
     var activeSource by remember(slug, source) { mutableStateOf(source) }
     var vsmovServers by remember { mutableStateOf<List<EpisodeServer>>(emptyList()) }
+    var phimapiServers by remember { mutableStateOf<List<EpisodeServer>>(emptyList()) }
     var cobephimServers by remember { mutableStateOf<List<EpisodeServer>>(emptyList()) }
     var mephimServers by remember { mutableStateOf<List<EpisodeServer>>(emptyList()) }
     var selectedServer by remember { mutableIntStateOf(0) }
@@ -66,10 +68,17 @@ fun DetailScreen(
         isLoading = true
         activeSource = source
         vsmovServers = emptyList()
+        phimapiServers = emptyList()
         cobephimServers = emptyList()
         mephimServers = emptyList()
         try {
             when (source) {
+                "phimapi" -> {
+                    val (m, eps) = PhimApi.fetchDetailAndEpisodes(slug)
+                    detail = m
+                    phimapiServers = eps
+                    servers = eps
+                }
                 "cobephim" -> {
                     val (m, eps) = CobephimApi.fetchDetailAndEpisodes(slug)
                     detail = m
@@ -112,6 +121,13 @@ fun DetailScreen(
                             activeSource = "vsmov"
                             servers = vsDetail.episodes
                         }
+                    }
+                }
+                if (phimapiServers.isEmpty()) {
+                    val found = runCatching { PhimApi.searchMovies(searchKey, 5).firstOrNull() }.getOrNull()
+                    if (found != null) {
+                        val (_, phimEps) = runCatching { PhimApi.fetchDetailAndEpisodes(found.slug) }.getOrDefault(null to emptyList())
+                        if (phimEps.isNotEmpty()) phimapiServers = phimEps
                     }
                 }
                 if (cobephimServers.isEmpty()) {
@@ -460,8 +476,8 @@ fun DetailScreen(
                 }
             }
 
-            // Multi-source switcher (VSMOV | Cobephim | MePhim) inside the same movie!
-            if (vsmovServers.isNotEmpty() || cobephimServers.isNotEmpty() || mephimServers.isNotEmpty()) {
+            // Multi-source switcher (VSMOV | CineStream | Cobephim | MePhim) inside the same movie!
+            if (vsmovServers.isNotEmpty() || phimapiServers.isNotEmpty() || cobephimServers.isNotEmpty() || mephimServers.isNotEmpty()) {
                 item {
                     Spacer(modifier = Modifier.height(20.dp))
                     Text(
@@ -480,6 +496,19 @@ fun DetailScreen(
                                     onClick = {
                                         activeSource = "vsmov"
                                         servers = vsmovServers
+                                        selectedServer = 0
+                                    }
+                                )
+                            }
+                        }
+                        if (phimapiServers.isNotEmpty()) {
+                            item {
+                                FilterChipItem(
+                                    label = "CineStream (${phimapiServers.size})",
+                                    selected = activeSource == "phimapi",
+                                    onClick = {
+                                        activeSource = "phimapi"
+                                        servers = phimapiServers
                                         selectedServer = 0
                                     }
                                 )

@@ -55,10 +55,10 @@ fun SettingsScreen(localStore: LocalStore) {
 
     suspend fun pingSource(src: ApiSourceConfig): Boolean = withContext(Dispatchers.IO) {
         try {
-            val testUrl = if (src.type == "cobephim" || src.type == "mephim") {
-                src.url
-            } else {
-                "${src.url.trimEnd('/')}/api/danh-sach/phim-moi-cap-nhat?page=1"
+            val testUrl = when (src.type) {
+                "cobephim", "mephim" -> src.url
+                "kkphim" -> "${src.url.trimEnd('/')}/danh-sach/phim-moi-cap-nhat?page=1"
+                else -> "${src.url.trimEnd('/')}/api/danh-sach/phim-moi-cap-nhat?page=1"
             }
             val req = Request.Builder()
                 .url(testUrl)
@@ -255,7 +255,7 @@ fun SettingsScreen(localStore: LocalStore) {
                             globalMsg = "Đã lưu tên miền cho ${src.name}"
                         },
                         onUpdateThis = { syncSingleSource(src) },
-                        onDelete = if (src.id != "vsmov_default" && src.id != "cobephim_default" && src.id != "mephim_default") {
+                        onDelete = if (src.id != "vsmov_default" && src.id != "cobephim_default" && src.id != "mephim_default" && src.id != "kkphim_default") {
                             {
                                 localStore.removeApiSource(src.id)
                                 if (expandedId == src.id) expandedId = null

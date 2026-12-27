@@ -39,6 +39,7 @@ import androidx.lifecycle.LifecycleEventObserver
 import coil.compose.AsyncImage
 import com.personal.vsmovtv.data.api.CobephimApi
 import com.personal.vsmovtv.data.api.MephimApi
+import com.personal.vsmovtv.data.api.PhimApi
 import com.personal.vsmovtv.data.api.VsmovApi
 import com.personal.vsmovtv.data.local.LocalStore
 import com.personal.vsmovtv.data.model.MovieItem
@@ -133,6 +134,10 @@ fun HomeScreen(
                     runCatching { MephimApi.fetchHomepageLatest() }
                         .getOrDefault(emptyList())
                 }
+                val phimApiLatestDeferred = async {
+                    runCatching { PhimApi.getLatestMovies(1) }
+                        .getOrDefault(emptyList())
+                }
                 val trendingDeferred = async {
                     runCatching { VsmovApi.instance.getMovieList("thinh-hanh", 1).items }
                         .getOrDefault(emptyList())
@@ -157,27 +162,30 @@ fun HomeScreen(
                 val cobephimHot = cobephimHotDeferred.await()
                 val latestVsmov = latestDeferred.await()
                 val latestMephim = mephimLatestDeferred.await()
+                val latestPhimApi = phimApiLatestDeferred.await()
                 val trending = trendingDeferred.await()
                 val series = seriesDeferred.await()
                 val movies = moviesDeferred.await()
                 val anime = animeDeferred.await()
                 val action = actionDeferred.await()
 
-                // Merge & deduplicate newly updated movies from VSMOV + MePhim
+                // Merge & deduplicate newly updated movies from VSMOV + CineStream (PhimAPI) + MePhim
                 val seenLatest = HashSet<String>()
-                val mergedLatest = (latestVsmov + latestMephim).filter {
+                val mergedLatest = (latestVsmov + latestPhimApi + latestMephim).filter {
                     val key = it.name.lowercase().replace(Regex("[^a-z0-9]"), "")
                     key.isBlank() || seenLatest.add(key)
                 }
 
-                // Interleave top hot movies from ALL 3 sources for the auto-sliding banner
+                // Interleave top hot movies from ALL sources for the auto-sliding banner
                 val mixed = mutableListOf<MovieItem>()
                 val cTop = cobephimHot.take(3)
                 val vTop = latestVsmov.take(3)
+                val pTop = latestPhimApi.take(2)
                 val mTop = latestMephim.take(2)
                 for (i in 0 until 3) {
                     if (i < cTop.size) mixed.add(cTop[i])
                     if (i < vTop.size) mixed.add(vTop[i])
+                    if (i < pTop.size) mixed.add(pTop[i])
                     if (i < mTop.size) mixed.add(mTop[i])
                 }
                 featuredMovies = mixed.distinctBy { it.name.lowercase().trim() }
@@ -185,6 +193,7 @@ fun HomeScreen(
                 sections = listOf(
                     HomeSection("Phim Đang Hot", "cobephim-hot", cobephimHot),
                     HomeSection("Phim Mới Cập Nhật", "list:phim-moi-cap-nhat", mergedLatest),
+                    HomeSection("CineStream Mới (Không QC)", "list:phim-moi-cap-nhat", latestPhimApi),
                     HomeSection("Thịnh Hành", "list:thinh-hanh", trending),
                     HomeSection("Phim Bộ Đang Hot", "list:phim-bo", series),
                     HomeSection("Phim Lẻ Chọn Lọc", "list:phim-le", movies),

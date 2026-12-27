@@ -34,6 +34,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.personal.vsmovtv.data.api.CobephimApi
 import com.personal.vsmovtv.data.api.MephimApi
+import com.personal.vsmovtv.data.api.PhimApi
 import com.personal.vsmovtv.data.api.VsmovApi
 import com.personal.vsmovtv.data.local.LocalStore
 import com.personal.vsmovtv.data.model.MovieItem
@@ -104,11 +105,16 @@ fun SearchScreen(
                     runCatching { MephimApi.searchMovies(trimmed) }
                         .getOrDefault(emptyList())
                 }
+                val phimApiDeferred = async {
+                    runCatching { PhimApi.searchMovies(trimmed, 20) }
+                        .getOrDefault(emptyList())
+                }
                 val vsmovList = vsmovDeferred.await()
                 val cobeList = cobephimDeferred.await()
                 val mephimList = mephimDeferred.await()
+                val phimApiList = phimApiDeferred.await()
 
-                val allSecondaryKeys = (cobeList + mephimList)
+                val allSecondaryKeys = (cobeList + mephimList + phimApiList)
                     .map { it.name.lowercase().replace(Regex("[^a-z0-9]"), "") }
                     .toHashSet()
                 val mergedVsmov = vsmovList.map { m ->
@@ -116,6 +122,10 @@ fun SearchScreen(
                     if (k.isNotBlank() && k in allSecondaryKeys) m.copy(hasMultipleSources = true) else m
                 }
                 val seenKeys = vsmovList.map { it.name.lowercase().replace(Regex("[^a-z0-9]"), "") }.toMutableSet()
+                val uniquePhimApi = phimApiList.filter { p ->
+                    val k = p.name.lowercase().replace(Regex("[^a-z0-9]"), "")
+                    k.isBlank() || seenKeys.add(k)
+                }
                 val uniqueCobe = cobeList.filter { c ->
                     val k = c.name.lowercase().replace(Regex("[^a-z0-9]"), "")
                     k.isBlank() || seenKeys.add(k)
@@ -127,7 +137,7 @@ fun SearchScreen(
 
                 // Rank strictly by title match (starts-with > word-starts-with > contains) and drop unrelated noise
                 val normQ = normalizeVi(trimmed)
-                val combined = mergedVsmov + uniqueCobe + uniqueMephim
+                val combined = mergedVsmov + uniquePhimApi + uniqueCobe + uniqueMephim
                 val matched = combined.filter { titleMatchRank(it, normQ) < 3 }
                 results = (if (matched.isNotEmpty()) matched else combined)
                     .sortedBy { titleMatchRank(it, normQ) }
