@@ -90,14 +90,28 @@ fun DetailScreen(
                 }
             }
 
-            // Auto-find matching movie on the other 2 sources so user can switch in 1 tap!
-            val searchKey = detail?.name?.substringBefore("(")?.trim().orEmpty()
+            // Clean title for cross-source matching (strip "Phim ", "Xem phim ", "(...)", "Full...", "Tập...")
+            val rawName = detail?.name.orEmpty()
+            val searchKey = rawName
+                .replace(Regex("^(Xem\\s+phim|Phim)\\s+", RegexOption.IGNORE_CASE), "")
+                .substringBefore("(")
+                .replace(Regex("\\s+(Full|Tập\\s+\\d+|Vietsub|Thuyết\\s+Minh|CAM|HD).*$", RegexOption.IGNORE_CASE), "")
+                .trim()
+
             if (searchKey.isNotBlank()) {
                 if (vsmovServers.isEmpty()) {
                     val found = runCatching { VsmovApi.instance.searchMovies(searchKey, 1).items.firstOrNull() }.getOrNull()
                     if (found != null) {
                         val vsDetail = runCatching { VsmovApi.instance.getMovieDetail(found.slug) }.getOrNull()
-                        if (vsDetail != null && vsDetail.episodes.isNotEmpty()) vsmovServers = vsDetail.episodes
+                        if (vsDetail != null && vsDetail.episodes.isNotEmpty()) {
+                            vsmovServers = vsDetail.episodes
+                            // Upgrade to VSMOV rich metadata (clean title, year, genres, synopsis) & prefer native ExoPlayer
+                            if (vsDetail.movie != null) {
+                                detail = vsDetail.movie
+                            }
+                            activeSource = "vsmov"
+                            servers = vsDetail.episodes
+                        }
                     }
                 }
                 if (cobephimServers.isEmpty()) {

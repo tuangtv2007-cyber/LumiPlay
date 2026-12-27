@@ -163,8 +163,8 @@ fun HomeScreen(
                 featuredMovies = mixed
 
                 sections = listOf(
-                    HomeSection("Đang Hot Trên Cobephim", "cobephim-hot", cobephimHot, showSourceBadge = true),
-                    HomeSection("Phim Mới Cập Nhật (VSMOV)", "list:phim-moi-cap-nhat", latest),
+                    HomeSection("Phim Đang Hot", "cobephim-hot", cobephimHot),
+                    HomeSection("Phim Mới Cập Nhật", "list:phim-moi-cap-nhat", latest),
                     HomeSection("Phim Bộ Đang Hot", "list:phim-bo", series),
                     HomeSection("Phim Lẻ Chọn Lọc", "list:phim-le", movies),
                     HomeSection("Hoạt Hình", "cat:hoat-hinh", anime),
@@ -400,15 +400,14 @@ private fun CobephimStyleHeroBanner(
                 .fillMaxWidth(if (isTv) 0.56f else 1f)
         ) {
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                val isCobephim = movie.source == "cobephim"
                 Box(
                     modifier = Modifier
-                        .background(if (isCobephim) AccentGold else AccentOrange, RoundedCornerShape(5.dp))
+                        .background(AccentGold, RoundedCornerShape(5.dp))
                         .padding(horizontal = 7.dp, vertical = 2.dp)
                 ) {
                     Text(
-                        text = if (isCobephim) "COBEPHIM HOT" else "VSMOV HOT",
-                        color = if (isCobephim) BgDark else Color.White,
+                        text = "ĐANG HOT",
+                        color = BgDark,
                         fontSize = 9.sp,
                         fontWeight = FontWeight.ExtraBold
                     )
