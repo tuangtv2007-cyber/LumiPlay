@@ -251,13 +251,13 @@ fun BrowseScreen(
 
         Spacer(modifier = Modifier.height(10.dp))
 
-        // Main Browse Tabs matching user's exact request: Phim lẻ | Phim bộ | Thịnh hành | Thể loại | Tất cả
+        // Main Browse Tabs: Tất cả | Thịnh hành | Phim lẻ | Phim bộ | Thể loại
         val mainTabs = listOf(
+            BrowseMode.ALL to "Tất cả",
+            BrowseMode.TRENDING to "Thịnh hành",
             BrowseMode.MOVIES to "Phim lẻ",
             BrowseMode.SERIES to "Phim bộ",
-            BrowseMode.TRENDING to "Thịnh hành",
-            BrowseMode.CATEGORIES to "Thể loại",
-            BrowseMode.ALL to "Tất cả"
+            BrowseMode.CATEGORIES to "Thể loại"
         )
         LazyRow(
             contentPadding = PaddingValues(horizontal = hPad),

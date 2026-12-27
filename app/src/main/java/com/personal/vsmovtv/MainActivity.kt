@@ -330,7 +330,7 @@ private fun MainTabContent(
             onMovieClick = { slug -> onMovieClick(slug, "vsmov") }
         )
         NavTab.CATEGORIES -> BrowseScreen(
-            mode = BrowseMode.CATEGORIES,
+            mode = BrowseMode.ALL,
             onMovieClick = { slug -> onMovieClick(slug, "vsmov") }
         )
         NavTab.SEARCH -> SearchScreen(
