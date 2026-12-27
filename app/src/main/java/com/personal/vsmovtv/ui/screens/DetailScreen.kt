@@ -36,6 +36,7 @@ import coil.compose.AsyncImage
 import com.personal.vsmovtv.data.api.CobephimApi
 import com.personal.vsmovtv.data.api.MephimApi
 import com.personal.vsmovtv.data.api.MotphimApi
+import com.personal.vsmovtv.data.api.NguoncApi
 import com.personal.vsmovtv.data.api.PhimApi
 import com.personal.vsmovtv.data.api.VsmovApi
 import com.personal.vsmovtv.data.local.LocalStore
@@ -60,6 +61,7 @@ fun DetailScreen(
     var cobephimServers by remember { mutableStateOf<List<EpisodeServer>>(emptyList()) }
     var mephimServers by remember { mutableStateOf<List<EpisodeServer>>(emptyList()) }
     var motphimServers by remember { mutableStateOf<List<EpisodeServer>>(emptyList()) }
+    var nguoncServers by remember { mutableStateOf<List<EpisodeServer>>(emptyList()) }
     var selectedServer by remember { mutableIntStateOf(0) }
     var isLoading by remember { mutableStateOf(true) }
     var isFav by remember { mutableStateOf(localStore.isFavorite(slug)) }
@@ -74,12 +76,19 @@ fun DetailScreen(
         cobephimServers = emptyList()
         mephimServers = emptyList()
         motphimServers = emptyList()
+        nguoncServers = emptyList()
         try {
             when (source) {
                 "phimapi" -> {
                     val (m, eps) = PhimApi.fetchDetailAndEpisodes(slug)
                     detail = m
                     phimapiServers = eps
+                    servers = eps
+                }
+                "nguonc" -> {
+                    val (m, eps) = NguoncApi.fetchDetailAndEpisodes(slug)
+                    detail = m
+                    nguoncServers = eps
                     servers = eps
                 }
                 "motphim" -> {
@@ -163,6 +172,13 @@ fun DetailScreen(
                     if (found != null) {
                         val (_, mpEps) = runCatching { MotphimApi.fetchDetailAndEpisodes(found.slug) }.getOrDefault(null to emptyList())
                         if (mpEps.isNotEmpty()) motphimServers = mpEps
+                    }
+                }
+                if (nguoncServers.isEmpty()) {
+                    val found = runCatching { NguoncApi.searchMovies(searchKey).firstOrNull() }.getOrNull()
+                    if (found != null) {
+                        val (_, ncEps) = runCatching { NguoncApi.fetchDetailAndEpisodes(found.slug) }.getOrDefault(null to emptyList())
+                        if (ncEps.isNotEmpty()) nguoncServers = ncEps
                     }
                 }
             }
@@ -497,8 +513,8 @@ fun DetailScreen(
                 }
             }
 
-            // Multi-source switcher (VSMOV | CineStream | MotPhim | Cobephim | MePhim) inside the same movie!
-            if (vsmovServers.isNotEmpty() || phimapiServers.isNotEmpty() || motphimServers.isNotEmpty() || cobephimServers.isNotEmpty() || mephimServers.isNotEmpty()) {
+            // Multi-source switcher (VSMOV | CineStream | NguonC | MotPhim | Cobephim | MePhim) inside the same movie!
+            if (vsmovServers.isNotEmpty() || phimapiServers.isNotEmpty() || nguoncServers.isNotEmpty() || motphimServers.isNotEmpty() || cobephimServers.isNotEmpty() || mephimServers.isNotEmpty()) {
                 item {
                     Spacer(modifier = Modifier.height(20.dp))
                     Text(
@@ -530,6 +546,19 @@ fun DetailScreen(
                                     onClick = {
                                         activeSource = "phimapi"
                                         servers = phimapiServers
+                                        selectedServer = 0
+                                    }
+                                )
+                            }
+                        }
+                        if (nguoncServers.isNotEmpty()) {
+                            item {
+                                FilterChipItem(
+                                    label = "NguonC (${nguoncServers.size})",
+                                    selected = activeSource == "nguonc",
+                                    onClick = {
+                                        activeSource = "nguonc"
+                                        servers = nguoncServers
                                         selectedServer = 0
                                     }
                                 )

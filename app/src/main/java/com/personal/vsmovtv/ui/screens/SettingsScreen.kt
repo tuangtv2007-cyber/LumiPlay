@@ -62,6 +62,7 @@ fun SettingsScreen(localStore: LocalStore) {
             val testUrl = when (src.type) {
                 "cobephim", "mephim", "motphim" -> src.url
                 "kkphim" -> "${src.url.trimEnd('/')}/danh-sach/phim-moi-cap-nhat?page=1"
+                "nguonc" -> "${src.url.trimEnd('/')}/api/films/phim-moi-cap-nhat?page=1"
                 else -> "${src.url.trimEnd('/')}/api/danh-sach/phim-moi-cap-nhat?page=1"
             }
             val req = Request.Builder()
@@ -401,7 +402,7 @@ fun SettingsScreen(localStore: LocalStore) {
                             globalMsg = "Đã lưu tên miền cho ${src.name}"
                         },
                         onUpdateThis = { syncSingleSource(src) },
-                        onDelete = if (src.id != "vsmov_default" && src.id != "cobephim_default" && src.id != "mephim_default" && src.id != "kkphim_default" && src.id != "motphim_default") {
+                        onDelete = if (src.id != "vsmov_default" && src.id != "cobephim_default" && src.id != "mephim_default" && src.id != "kkphim_default" && src.id != "motphim_default" && src.id != "nguonc_default") {
                             {
                                 localStore.removeApiSource(src.id)
                                 if (expandedId == src.id) expandedId = null

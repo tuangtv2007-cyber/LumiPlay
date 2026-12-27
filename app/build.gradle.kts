@@ -12,8 +12,8 @@ android {
         applicationId = "com.personal.vsmov"
         minSdk = 21
         targetSdk = 34
-        versionCode = 40
-        versionName = "7.1.0"
+        versionCode = 41
+        versionName = "7.2.0"
         resValue("string", "app_name", "LumiPlay")
     }
 

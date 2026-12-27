@@ -6,6 +6,7 @@ import com.google.gson.reflect.TypeToken
 import com.personal.vsmovtv.data.api.CobephimApi
 import com.personal.vsmovtv.data.api.MephimApi
 import com.personal.vsmovtv.data.api.MotphimApi
+import com.personal.vsmovtv.data.api.NguoncApi
 import com.personal.vsmovtv.data.api.PhimApi
 import com.personal.vsmovtv.data.api.VsmovApi
 import com.personal.vsmovtv.data.model.ApiSourceConfig
@@ -88,6 +89,8 @@ class LocalStore(context: Context) {
             ?: sources.firstOrNull { it.type == "kkphim" }
         val motphim = sources.firstOrNull { it.type == "motphim" && it.enabled }
             ?: sources.firstOrNull { it.type == "motphim" }
+        val nguonc = sources.firstOrNull { it.type == "nguonc" && it.enabled }
+            ?: sources.firstOrNull { it.type == "nguonc" }
         if (vsmov != null) {
             _baseUrl.value = vsmov.url
             VsmovApi.updateBaseUrl(vsmov.url)
@@ -103,6 +106,9 @@ class LocalStore(context: Context) {
         }
         if (motphim != null) {
             MotphimApi.updateWebUrl(motphim.url)
+        }
+        if (nguonc != null) {
+            NguoncApi.updateBaseUrl(nguonc.url)
         }
     }
 
@@ -136,7 +142,7 @@ class LocalStore(context: Context) {
     }
 
     fun removeApiSource(id: String) {
-        if (id == "vsmov_default" || id == "cobephim_default" || id == "mephim_default" || id == "kkphim_default" || id == "motphim_default") return
+        if (id == "vsmov_default" || id == "cobephim_default" || id == "mephim_default" || id == "kkphim_default" || id == "motphim_default" || id == "nguonc_default") return
         val updated = _apiSources.value.filterNot { it.id == id }
         saveApiSources(updated)
     }
@@ -168,6 +174,9 @@ class LocalStore(context: Context) {
                 }
                 if (list.none { it.id == "motphim_default" }) {
                     list = list + ApiSourceConfig("motphim_default", "MotPhim", DEFAULT_MOTPHIM_URL, "motphim", true)
+                }
+                if (list.none { it.id == "nguonc_default" }) {
+                    list = list + ApiSourceConfig("nguonc_default", "NguonC", DEFAULT_NGUONC_URL, "nguonc", true)
                 }
                 list
             }
@@ -210,6 +219,13 @@ class LocalStore(context: Context) {
             name = "MotPhim",
             url = DEFAULT_MOTPHIM_URL,
             type = "motphim",
+            enabled = true
+        ),
+        ApiSourceConfig(
+            id = "nguonc_default",
+            name = "NguonC",
+            url = DEFAULT_NGUONC_URL,
+            type = "nguonc",
             enabled = true
         )
     )
@@ -323,6 +339,7 @@ class LocalStore(context: Context) {
         const val DEFAULT_MEPHIM_URL = "https://mephim.cc/"
         const val DEFAULT_KKPHIM_URL = "https://phimapi.com/"
         const val DEFAULT_MOTPHIM_URL = "https://motphime.com/"
+        const val DEFAULT_NGUONC_URL = "https://phim.nguonc.com/"
         private const val KEY_HISTORY = "watch_history"
         private const val KEY_FAVORITES = "favorites"
         private const val KEY_SEARCHES = "recent_searches"
