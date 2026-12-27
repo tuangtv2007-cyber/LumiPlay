@@ -170,46 +170,75 @@ object MotphimApi {
                 val poster = Regex("""<meta property="og:image" content="([^"]+)"""").find(html)
                     ?.groupValues?.getOrNull(1)?.let { resolveImg(it) }.orEmpty()
 
-                // Collect episode watch links from detail page
+                // Collect episode watch links from detail page (allow newlines/whitespace inside <a>...</a>)
                 val epRegex = Regex(
-                    """href="(https?://[^"]*/xem-phim/$slug/([^"/]+)/?)"[^>]*>([^<]{1,40})<""",
+                    """href="(https?://[^"]*/xem-phim/$slug/([^"/]+)/?)"[^>]*>([\s\S]{1,120}?)</a>""",
                     RegexOption.IGNORE_CASE
                 )
-                val seenEp = HashSet<String>()
-                val episodes = mutableListOf<EpisodeItem>()
-                for (m in epRegex.findAll(html)) {
-                    val watchUrl = m.groupValues[1].trim()
-                    val epSlug = m.groupValues[2].trim()
-                    val epLabel = decodeHtml(m.groupValues[3])
-                    if (watchUrl.isBlank() || !seenEp.add(watchUrl)) continue
-                    episodes.add(
-                        EpisodeItem(
-                            name = epLabel.ifBlank { epSlug },
-                            slug = epSlug,
-                            linkEmbed = watchUrl,
-                            linkM3u8 = ""
-                        )
-                    )
-                }
+                val serverMap = linkedMapOf<String, MutableList<EpisodeItem>>()
+                val seenUrls = HashSet<String>()
 
-                // Fallback: find any /xem-phim/<slug>/ link (e.g. "Xem phim" button)
-                if (episodes.isEmpty()) {
-                    val anyWatch = Regex("""href="(https?://[^"]*/xem-phim/$slug/[^"]+)"""").find(html)
-                        ?.groupValues?.getOrNull(1)
-                    if (!anyWatch.isNullOrBlank()) {
-                        episodes.add(
+                fun extractEpisodesFromHtml(sourceHtml: String) {
+                    for (m in epRegex.findAll(sourceHtml)) {
+                        val watchUrl = m.groupValues[1].trim()
+                        val epSlug = m.groupValues[2].trim()
+                        val rawLabel = decodeHtml(m.groupValues[3].replace(Regex("<[^>]+>"), " ").replace(Regex("\\s+"), " ").trim())
+                        if (watchUrl.isBlank() || !seenUrls.add(watchUrl)) continue
+                        if (rawLabel.equals("Xem phim", ignoreCase = true) || rawLabel.equals("Xem ngay", ignoreCase = true)) continue
+
+                        val svMatch = Regex("""-sv-(\d+)$""").find(epSlug)
+                        val svKey = svMatch?.groupValues?.getOrNull(1) ?: "0"
+                        val svName = when (svKey) {
+                            "0" -> "MotPhim Vietsub"
+                            "1" -> "MotPhim Thuyết Minh"
+                            else -> "MotPhim #${(svKey.toIntOrNull() ?: 0) + 1}"
+                        }
+                        val epLabel = rawLabel.ifBlank {
+                            epSlug.substringBefore("-sv-").removePrefix("tap-").ifBlank { epSlug }
+                        }
+                        serverMap.getOrPut(svName) { mutableListOf() }.add(
                             EpisodeItem(
-                                name = "Full",
-                                slug = "full",
-                                linkEmbed = anyWatch,
+                                name = epLabel,
+                                slug = epSlug,
+                                linkEmbed = watchUrl,
                                 linkM3u8 = ""
                             )
                         )
                     }
                 }
 
-                val servers = if (episodes.isNotEmpty()) {
-                    listOf(EpisodeServer(serverName = "MotPhim #1", serverData = episodes))
+                extractEpisodesFromHtml(html)
+
+                // If detail page only had a few or 0 episodes, also fetch the first watch page which lists ALL servers & episodes
+                val firstWatchUrl = Regex("""href="(https?://[^"]*/xem-phim/$slug/[^"]+)"""").find(html)
+                    ?.groupValues?.getOrNull(1)
+                if (firstWatchUrl != null && serverMap.values.sumOf { it.size } <= 1) {
+                    val watchReq = Request.Builder()
+                        .url(firstWatchUrl)
+                        .header("User-Agent", VsmovApi.USER_AGENT)
+                        .header("Referer", pageUrl)
+                        .build()
+                    val watchHtml = VsmovApi.okHttpClient.newCall(watchReq).execute().use { resp ->
+                        if (!resp.isSuccessful) "" else resp.body?.string().orEmpty()
+                    }
+                    if (watchHtml.isNotBlank()) {
+                        extractEpisodesFromHtml(watchHtml)
+                    }
+                }
+
+                val servers = if (serverMap.isNotEmpty()) {
+                    serverMap.map { (name, eps) ->
+                        EpisodeServer(serverName = name, serverData = eps)
+                    }
+                } else if (!firstWatchUrl.isNullOrBlank()) {
+                    listOf(
+                        EpisodeServer(
+                            serverName = "MotPhim #1",
+                            serverData = listOf(
+                                EpisodeItem(name = "Full", slug = "full", linkEmbed = firstWatchUrl, linkM3u8 = "")
+                            )
+                        )
+                    )
                 } else {
                     emptyList()
                 }
