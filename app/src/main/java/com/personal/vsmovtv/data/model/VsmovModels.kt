@@ -39,16 +39,23 @@ data class MovieItem(
     val description: String? = null,
     val hasMultipleSources: Boolean = false
 ) {
-    fun fullPosterUrl(): String = normalizeImageUrl(posterUrl)
+    fun fullPosterUrl(): String = normalizeImageUrl(posterUrl.ifBlank { thumbUrl })
     fun fullThumbUrl(): String = normalizeImageUrl(thumbUrl.ifBlank { posterUrl })
 }
 
 fun normalizeImageUrl(url: String): String {
-    if (url.isBlank()) return ""
-    return if (url.startsWith("http://") || url.startsWith("https://")) {
-        url
+    val clean = url.trim()
+    if (clean.isBlank()) return ""
+    val driveMatch = Regex("""drive\.google\.com/file/d/([^/?#]+)""", RegexOption.IGNORE_CASE).find(clean)
+    if (driveMatch != null) {
+        return "https://lh3.googleusercontent.com/d/${driveMatch.groupValues[1]}=w500"
+    }
+    return if (clean.startsWith("http://") || clean.startsWith("https://")) {
+        clean
+    } else if (clean.startsWith("//")) {
+        "https:$clean"
     } else {
-        "https://team.vsmov.com/storage/images/${url.trimStart('/')}"
+        "https://team.vsmov.com/storage/images/${clean.trimStart('/')}"
     }
 }
 
