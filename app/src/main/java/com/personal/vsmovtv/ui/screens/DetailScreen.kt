@@ -48,6 +48,19 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
+object MovieSourceCache {
+    private val map = java.util.concurrent.ConcurrentHashMap<String, LinkedHashMap<String, List<EpisodeServer>>>()
+    fun put(slug: String, code: String, servers: List<EpisodeServer>) {
+        if (servers.isEmpty()) return
+        val entry = map.getOrPut(slug) { LinkedHashMap() }
+        synchronized(entry) { entry[code] = servers }
+    }
+    fun get(slug: String): Map<String, List<EpisodeServer>> {
+        val entry = map[slug] ?: return emptyMap()
+        return synchronized(entry) { LinkedHashMap(entry) }
+    }
+}
+
 @Composable
 fun DetailScreen(
     slug: String,
@@ -120,6 +133,13 @@ fun DetailScreen(
                 }
             }
 
+            if (vsmovServers.isNotEmpty()) MovieSourceCache.put(slug, "N1", vsmovServers)
+            if (phimapiServers.isNotEmpty()) MovieSourceCache.put(slug, "N2", phimapiServers)
+            if (nguoncServers.isNotEmpty()) MovieSourceCache.put(slug, "N3", nguoncServers)
+            if (motphimServers.isNotEmpty()) MovieSourceCache.put(slug, "N4", motphimServers)
+            if (cobephimServers.isNotEmpty()) MovieSourceCache.put(slug, "N5", cobephimServers)
+            if (mephimServers.isNotEmpty()) MovieSourceCache.put(slug, "N6", mephimServers)
+
             if (savedProgress != null && savedProgress.serverIndex in servers.indices) {
                 selectedServer = savedProgress.serverIndex
             }
@@ -149,6 +169,7 @@ fun DetailScreen(
                             if (found != null) runCatching { VsmovApi.instance.getMovieDetail(found.slug) }.getOrNull() else null
                         }
                         if (vsDetail != null && vsDetail.episodes.isNotEmpty()) {
+                            MovieSourceCache.put(slug, "N1", vsDetail.episodes)
                             withContext(Dispatchers.Main) {
                                 vsmovServers = vsDetail.episodes
                                 if (servers.isEmpty()) {
@@ -173,7 +194,10 @@ fun DetailScreen(
                             }.getOrNull()
                             if (found != null) runCatching { PhimApi.fetchDetailAndEpisodes(found.slug).second }.getOrDefault(emptyList()) else emptyList()
                         }
-                        if (eps.isNotEmpty()) withContext(Dispatchers.Main) { phimapiServers = eps }
+                        if (eps.isNotEmpty()) {
+                            MovieSourceCache.put(slug, "N2", eps)
+                            withContext(Dispatchers.Main) { phimapiServers = eps }
+                        }
                     }
                 }
                 if (nguoncServers.isEmpty()) {
@@ -190,7 +214,10 @@ fun DetailScreen(
                             }.getOrNull()
                             if (found != null) runCatching { NguoncApi.fetchDetailAndEpisodes(found.slug).second }.getOrDefault(emptyList()) else emptyList()
                         }
-                        if (eps.isNotEmpty()) withContext(Dispatchers.Main) { nguoncServers = eps }
+                        if (eps.isNotEmpty()) {
+                            MovieSourceCache.put(slug, "N3", eps)
+                            withContext(Dispatchers.Main) { nguoncServers = eps }
+                        }
                     }
                 }
                 if (motphimServers.isEmpty()) {
@@ -207,7 +234,10 @@ fun DetailScreen(
                             }.getOrNull()
                             if (found != null) runCatching { MotphimApi.fetchDetailAndEpisodes(found.slug).second }.getOrDefault(emptyList()) else emptyList()
                         }
-                        if (eps.isNotEmpty()) withContext(Dispatchers.Main) { motphimServers = eps }
+                        if (eps.isNotEmpty()) {
+                            MovieSourceCache.put(slug, "N4", eps)
+                            withContext(Dispatchers.Main) { motphimServers = eps }
+                        }
                     }
                 }
                 if (cobephimServers.isEmpty()) {
@@ -220,7 +250,10 @@ fun DetailScreen(
                             }.getOrNull()
                             if (found != null) runCatching { CobephimApi.fetchDetailAndEpisodes(found.slug).second }.getOrDefault(emptyList()) else emptyList()
                         }
-                        if (eps.isNotEmpty()) withContext(Dispatchers.Main) { cobephimServers = eps }
+                        if (eps.isNotEmpty()) {
+                            MovieSourceCache.put(slug, "N5", eps)
+                            withContext(Dispatchers.Main) { cobephimServers = eps }
+                        }
                     }
                 }
                 if (mephimServers.isEmpty()) {
@@ -234,7 +267,10 @@ fun DetailScreen(
                             }.getOrNull()
                             if (found != null) runCatching { MephimApi.fetchDetailAndEpisodes(found.slug).second }.getOrDefault(emptyList()) else emptyList()
                         }
-                        if (eps.isNotEmpty()) withContext(Dispatchers.Main) { mephimServers = eps }
+                        if (eps.isNotEmpty()) {
+                            MovieSourceCache.put(slug, "N6", eps)
+                            withContext(Dispatchers.Main) { mephimServers = eps }
+                        }
                     }
                 }
             }

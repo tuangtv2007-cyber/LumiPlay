@@ -100,11 +100,13 @@ fun PlayerScreen(
     val isTv = LocalIsTv.current
     val context = LocalContext.current
     val activity = context as? Activity
+    var activeServers by remember { mutableStateOf(servers) }
     var serverIndex by remember { mutableIntStateOf(initialServerIndex) }
     var episodeIndex by remember { mutableIntStateOf(initialEpisodeIndex) }
     var pendingSeekMs by remember { mutableLongStateOf(initialPositionMs) }
+    val cachedSources = remember(movie.slug) { MovieSourceCache.get(movie.slug) }
 
-    val currentEpisodes = servers.getOrNull(serverIndex)?.serverData.orEmpty()
+    val currentEpisodes = activeServers.getOrNull(serverIndex)?.serverData.orEmpty()
     val currentEpisode = currentEpisodes.getOrNull(episodeIndex)
 
     var resolvedStream by remember { mutableStateOf<ResolvedStream?>(null) }
@@ -140,6 +142,12 @@ fun PlayerScreen(
     var seekFeedbackText by remember { mutableStateOf<String?>(null) }
     var gestureHudText by remember { mutableStateOf<String?>(null) }
     val audioManager = remember { context.getSystemService(Context.AUDIO_SERVICE) as AudioManager }
+    val maxStreamVol = remember { audioManager.getStreamMaxVolume(AudioManager.STREAM_MUSIC).coerceAtLeast(1) }
+    var volumeFraction by remember {
+        mutableFloatStateOf(
+            audioManager.getStreamVolume(AudioManager.STREAM_MUSIC).toFloat() / maxStreamVol.toFloat()
+        )
+    }
     var currentBrightness by remember {
         mutableFloatStateOf(
             activity?.window?.attributes?.screenBrightness?.takeIf { it in 0.05f..1f } ?: 0.65f
@@ -176,7 +184,7 @@ fun PlayerScreen(
 
     val exoPlayer = remember {
         val loadControl = DefaultLoadControl.Builder()
-            .setBufferDurationsMs(15_000, 45_000, 1_200, 2_000)
+            .setBufferDurationsMs(25_000, 60_000, 1_500, 3_000)
             .build()
         ExoPlayer.Builder(context)
             .setLoadControl(loadControl)
@@ -741,7 +749,7 @@ fun PlayerScreen(
                             overflow = TextOverflow.Ellipsis
                         )
                         currentEpisode?.let { ep ->
-                            val svName = servers.getOrNull(serverIndex)?.cleanServerName().orEmpty()
+                            val svName = activeServers.getOrNull(serverIndex)?.cleanServerName().orEmpty()
                             val emb = ep.linkEmbed.orEmpty()
                             val m3 = ep.linkM3u8.orEmpty()
                             val srcLabel = when {
@@ -758,6 +766,67 @@ fun PlayerScreen(
                                 fontSize = 12.sp,
                                 maxLines = 1
                             )
+                        }
+                    }
+                    if (cachedSources.size > 1) {
+                        val activeCode = currentEpisode?.let { ep ->
+                            val svName = activeServers.getOrNull(serverIndex)?.cleanServerName().orEmpty()
+                            val emb = ep.linkEmbed.orEmpty()
+                            val m3 = ep.linkM3u8.orEmpty()
+                            when {
+                                emb.contains("motphim", ignoreCase = true) -> "N4"
+                                emb.contains("cobephim", ignoreCase = true) -> "N5"
+                                emb.contains("mephim", ignoreCase = true) -> "N6"
+                                svName.contains("NguonC", ignoreCase = true) || emb.contains("streamc", ignoreCase = true) -> "N3"
+                                m3.contains("phim", ignoreCase = true) || emb.contains("phimapi", ignoreCase = true) -> "N2"
+                                else -> "N1"
+                            }
+                        } ?: "N1"
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(20.dp))
+                                .background(Color.Black.copy(alpha = 0.55f))
+                                .border(1.dp, Color.White.copy(alpha = 0.15f), RoundedCornerShape(20.dp))
+                                .padding(horizontal = 8.dp, vertical = 4.dp)
+                        ) {
+                            listOf("N1", "N2", "N3", "N4", "N5", "N6").forEach { code ->
+                                val svList = cachedSources[code]
+                                if (!svList.isNullOrEmpty()) {
+                                    val isSelected = code == activeCode
+                                    var chipFocused by remember { mutableStateOf(false) }
+                                    Box(
+                                        modifier = Modifier
+                                            .clip(RoundedCornerShape(14.dp))
+                                            .background(if (isSelected) AccentGold else if (chipFocused) Color.White.copy(alpha = 0.25f) else Color.Transparent)
+                                            .border(
+                                                width = if (chipFocused) 1.5.dp else 0.dp,
+                                                color = if (chipFocused) Color.White else Color.Transparent,
+                                                shape = RoundedCornerShape(14.dp)
+                                            )
+                                            .onFocusChanged { chipFocused = it.isFocused }
+                                            .clickable {
+                                                if (!isSelected) {
+                                                    pendingSeekMs = exoPlayer.currentPosition.coerceAtLeast(0L)
+                                                    activeServers = svList
+                                                    serverIndex = 0
+                                                    val maxEp = (svList.firstOrNull()?.serverData?.size ?: 1) - 1
+                                                    episodeIndex = episodeIndex.coerceIn(0, maxEp.coerceAtLeast(0))
+                                                    gestureHudText = "Đã chuyển sang nguồn $code"
+                                                }
+                                            }
+                                            .padding(horizontal = 10.dp, vertical = 4.dp)
+                                    ) {
+                                        Text(
+                                            text = code,
+                                            color = if (isSelected) Color(0xFF0A0A14) else Color.White,
+                                            fontSize = 12.sp,
+                                            fontWeight = FontWeight.Bold
+                                        )
+                                    }
+                                }
+                            }
                         }
                     }
                 }
@@ -874,7 +943,82 @@ fun PlayerScreen(
                         verticalAlignment = Alignment.CenterVertically,
                         modifier = Modifier.fillMaxWidth()
                     ) {
-                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            // Volume Slider (Touch + Android TV D-Pad Left/Right)
+                            var volFocused by remember { mutableStateOf(false) }
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .background(if (volFocused) Color.White.copy(alpha = 0.14f) else Color.Transparent)
+                                    .border(
+                                        width = if (volFocused) 1.5.dp else 0.dp,
+                                        color = if (volFocused) AccentGold else Color.Transparent,
+                                        shape = RoundedCornerShape(10.dp)
+                                    )
+                                    .onFocusChanged { volFocused = it.isFocused }
+                                    .focusable()
+                                    .onPreviewKeyEvent { keyEvent ->
+                                        if (keyEvent.nativeKeyEvent.action == KeyEvent.ACTION_DOWN) {
+                                            when (keyEvent.nativeKeyEvent.keyCode) {
+                                                KeyEvent.KEYCODE_DPAD_LEFT -> {
+                                                    val next = (volumeFraction - 0.08f).coerceIn(0f, 1f)
+                                                    volumeFraction = next
+                                                    audioManager.setStreamVolume(AudioManager.STREAM_MUSIC, (next * maxStreamVol).toInt(), 0)
+                                                    gestureHudText = "Âm lượng: ${(next * 100).toInt()}%"
+                                                    return@onPreviewKeyEvent true
+                                                }
+                                                KeyEvent.KEYCODE_DPAD_RIGHT -> {
+                                                    val next = (volumeFraction + 0.08f).coerceIn(0f, 1f)
+                                                    volumeFraction = next
+                                                    audioManager.setStreamVolume(AudioManager.STREAM_MUSIC, (next * maxStreamVol).toInt(), 0)
+                                                    gestureHudText = "Âm lượng: ${(next * 100).toInt()}%"
+                                                    return@onPreviewKeyEvent true
+                                                }
+                                            }
+                                        }
+                                        false
+                                    }
+                                    .padding(horizontal = 4.dp)
+                            ) {
+                                Icon(
+                                    imageVector = if (volumeFraction <= 0.01f) Icons.Default.VolumeOff else Icons.Default.VolumeUp,
+                                    contentDescription = "Âm lượng",
+                                    tint = if (volFocused) AccentGold else Color.White,
+                                    modifier = Modifier
+                                        .size(20.dp)
+                                        .clickable {
+                                            val next = if (volumeFraction > 0.01f) 0f else 0.7f
+                                            volumeFraction = next
+                                            audioManager.setStreamVolume(AudioManager.STREAM_MUSIC, (next * maxStreamVol).toInt(), 0)
+                                        }
+                                )
+                                Spacer(modifier = Modifier.width(4.dp))
+                                Slider(
+                                    value = volumeFraction,
+                                    onValueChange = { frac ->
+                                        volumeFraction = frac
+                                        audioManager.setStreamVolume(AudioManager.STREAM_MUSIC, (frac * maxStreamVol).toInt(), 0)
+                                    },
+                                    colors = SliderDefaults.colors(
+                                        thumbColor = if (volFocused) Color.White else AccentGold,
+                                        activeTrackColor = AccentGold,
+                                        inactiveTrackColor = Color.White.copy(alpha = 0.28f)
+                                    ),
+                                    modifier = Modifier
+                                        .width(if (isTv) 110.dp else 90.dp)
+                                        .height(24.dp)
+                                )
+                                Text(
+                                    text = "${(volumeFraction * 100).toInt()}%",
+                                    color = Color.White.copy(alpha = 0.8f),
+                                    fontSize = 11.sp
+                                )
+                            }
+
                             if (episodeIndex > 0) {
                                 YtIconButton(
                                     icon = Icons.Default.SkipPrevious,
