@@ -1,16 +1,11 @@
 package com.personal.vsmovtv.ui.screens
 
-import android.annotation.SuppressLint
 import android.app.Activity
 import android.content.Context
 import android.media.AudioManager
 import android.net.Uri
 import android.view.KeyEvent
 import android.view.ViewGroup
-import android.webkit.WebChromeClient
-import android.webkit.WebSettings
-import android.webkit.WebView
-import android.webkit.WebViewClient
 import androidx.activity.compose.BackHandler
 import androidx.annotation.OptIn
 import androidx.compose.animation.AnimatedVisibility
@@ -63,7 +58,9 @@ import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.SeekParameters
 import androidx.media3.exoplayer.hls.HlsMediaSource
+import androidx.media3.exoplayer.source.MediaSource
 import androidx.media3.exoplayer.source.MergingMediaSource
+import androidx.media3.exoplayer.source.ProgressiveMediaSource
 import androidx.media3.exoplayer.source.SingleSampleMediaSource
 import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.media3.ui.CaptionStyleCompat
@@ -74,10 +71,12 @@ import com.personal.vsmovtv.data.local.LocalStore
 import com.personal.vsmovtv.data.model.EpisodeServer
 import com.personal.vsmovtv.data.model.MovieDetail
 import com.personal.vsmovtv.data.model.ResolvedStream
+import com.personal.vsmovtv.data.model.SubtitleTrack
 import com.personal.vsmovtv.data.model.WatchHistoryItem
 import com.personal.vsmovtv.player.PngStrippingDataSource
 import com.personal.vsmovtv.ui.theme.*
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 
 @OptIn(UnstableApi::class)
 @Composable
@@ -102,8 +101,8 @@ fun PlayerScreen(
 
     var resolvedStream by remember { mutableStateOf<ResolvedStream?>(null) }
     var isResolving by remember { mutableStateOf(true) }
-    var useWebView by remember { mutableStateOf(false) }
     var errorMessage by remember { mutableStateOf<String?>(null) }
+    var retryNonce by remember { mutableIntStateOf(0) }
 
     var showControls by remember { mutableStateOf(true) }
     var isPlaying by remember { mutableStateOf(true) }
@@ -111,12 +110,15 @@ fun PlayerScreen(
     var durationMs by remember { mutableLongStateOf(0L) }
     var isDraggingSlider by remember { mutableStateOf(false) }
     var sliderDragPosMs by remember { mutableLongStateOf(0L) }
+    var availableSubtitles by remember { mutableStateOf<List<SubtitleTrack>>(emptyList()) }
+    var isFetchingCrossSubs by remember { mutableStateOf(false) }
     var subtitlesEnabled by remember { mutableStateOf(true) }
     var selectedSubIndex by remember { mutableIntStateOf(0) } // -1 = Off, 0..N = track index
     var subtitleColorIndex by remember { mutableIntStateOf(0) } // 0=White, 1=Gold, 2=Cyan
     var resizeMode by remember { mutableIntStateOf(AspectRatioFrameLayout.RESIZE_MODE_FIT) }
     var cinemaMode by remember { mutableStateOf(false) }
     var playbackSpeed by remember { mutableFloatStateOf(1.0f) }
+    val coroutineScope = rememberCoroutineScope()
 
     // Gesture HUD state (double-tap seek, brightness, volume)
     var seekFeedbackText by remember { mutableStateOf<String?>(null) }
@@ -174,57 +176,102 @@ fun PlayerScreen(
         }
     }
 
-    // Resolve stream whenever episode changes
-    LaunchedEffect(serverIndex, episodeIndex) {
+    // Helper to build native ExoPlayer MediaSource with merged external subtitles
+    fun prepareNativePlayer(
+        stream: ResolvedStream,
+        subtitles: List<SubtitleTrack>,
+        seekToMs: Long,
+        autoPlay: Boolean
+    ) {
+        val m3u8 = stream.m3u8Url ?: return
+        val dsFactory = PngStrippingDataSource.Factory(
+            client = VsmovApi.okHttpClient,
+            userAgent = VsmovApi.USER_AGENT,
+            referer = stream.referer
+        )
+        val mediaItem = MediaItem.Builder()
+            .setUri(m3u8)
+            .build()
+        val videoSource: MediaSource = if (m3u8.contains(".mp4", ignoreCase = true) && !m3u8.contains(".m3u8", ignoreCase = true)) {
+            ProgressiveMediaSource.Factory(dsFactory).createMediaSource(mediaItem)
+        } else {
+            HlsMediaSource.Factory(dsFactory)
+                .setAllowChunklessPreparation(false)
+                .createMediaSource(mediaItem)
+        }
+
+        val finalSource = if (subtitles.isNotEmpty()) {
+            val subSources = subtitles.mapIndexed { idx, sub ->
+                val mimeType = if (sub.url.contains(".srt", ignoreCase = true)) {
+                    MimeTypes.APPLICATION_SUBRIP
+                } else {
+                    MimeTypes.TEXT_VTT
+                }
+                val subConfig = MediaItem.SubtitleConfiguration.Builder(Uri.parse(sub.url))
+                    .setMimeType(mimeType)
+                    .setLanguage(sub.code)
+                    .setLabel(sub.name)
+                    .setSelectionFlags(if (idx == 0) C.SELECTION_FLAG_DEFAULT else 0)
+                    .build()
+                SingleSampleMediaSource.Factory(dsFactory)
+                    .createMediaSource(subConfig, C.TIME_UNSET)
+            }
+            MergingMediaSource(videoSource, *subSources.toTypedArray())
+        } else {
+            videoSource
+        }
+
+        exoPlayer.setMediaSource(finalSource)
+        exoPlayer.prepare()
+        if (seekToMs > 2000L) {
+            exoPlayer.seekTo(seekToMs)
+        }
+        exoPlayer.playWhenReady = autoPlay
+    }
+
+    // Resolve stream whenever episode or retry changes (100% Native ExoPlayer, never WebView UI)
+    LaunchedEffect(serverIndex, episodeIndex, retryNonce) {
         val ep = currentEpisode ?: return@LaunchedEffect
         isResolving = true
         errorMessage = null
-        useWebView = false
+        availableSubtitles = emptyList()
         exoPlayer.stop()
         try {
-            val stream = StreamResolver.resolve(ep)
+            val stream = StreamResolver.resolve(ep, context)
             resolvedStream = stream
             if (stream.m3u8Url == null) {
-                useWebView = true
+                errorMessage = "Không tìm thấy luồng phát trực tiếp từ nguồn này. Hãy thử đổi server hoặc thử lại."
             } else {
-                val dsFactory = PngStrippingDataSource.Factory(
-                    client = VsmovApi.okHttpClient,
-                    userAgent = VsmovApi.USER_AGENT,
-                    referer = stream.referer
-                )
-                val mediaItem = MediaItem.Builder()
-                    .setUri(stream.m3u8Url)
-                    .build()
-                val hlsSource = HlsMediaSource.Factory(dsFactory)
-                    .setAllowChunklessPreparation(false)
-                    .createMediaSource(mediaItem)
-
-                // Merge external .vtt subtitle tracks directly with HlsMediaSource so ExoPlayer renders them natively!
-                val finalSource = if (stream.subtitles.isNotEmpty()) {
-                    val subSources = stream.subtitles.mapIndexed { idx, sub ->
-                        val subConfig = MediaItem.SubtitleConfiguration.Builder(Uri.parse(sub.url))
-                            .setMimeType(MimeTypes.TEXT_VTT)
-                            .setLanguage(sub.code)
-                            .setLabel(sub.name)
-                            .setSelectionFlags(if (idx == 0) C.SELECTION_FLAG_DEFAULT else 0)
-                            .build()
-                        SingleSampleMediaSource.Factory(dsFactory)
-                            .createMediaSource(subConfig, C.TIME_UNSET)
-                    }
-                    MergingMediaSource(hlsSource, *subSources.toTypedArray())
-                } else {
-                    hlsSource
-                }
-
+                availableSubtitles = stream.subtitles
                 selectedSubIndex = if (stream.subtitles.isNotEmpty()) 0 else -1
                 subtitlesEnabled = stream.subtitles.isNotEmpty()
-                exoPlayer.setMediaSource(finalSource)
-                exoPlayer.prepare()
-                if (pendingSeekMs > 2000L) {
-                    exoPlayer.seekTo(pendingSeekMs)
-                    pendingSeekMs = 0L
+                val seekTarget = pendingSeekMs
+                pendingSeekMs = 0L
+                prepareNativePlayer(stream, stream.subtitles, seekTarget, autoPlay = true)
+
+                // Auto-search cross-source Vietnamese subtitles in background if current stream lacks Vietsub
+                val hasViSub = stream.subtitles.any {
+                    it.code.startsWith("vi", ignoreCase = true) || it.name.contains("Việt", ignoreCase = true)
                 }
-                exoPlayer.playWhenReady = true
+                if (!hasViSub) {
+                    isFetchingCrossSubs = true
+                    val mergedSubs = StreamResolver.fetchCrossSourceSubtitles(
+                        movie = movie,
+                        episodeName = ep.name,
+                        existingSubtitles = stream.subtitles,
+                        context = null
+                    )
+                    isFetchingCrossSubs = false
+                    if (mergedSubs.size > stream.subtitles.size) {
+                        val resumePos = exoPlayer.currentPosition.coerceAtLeast(0L)
+                        val wasPlaying = exoPlayer.playWhenReady
+                        availableSubtitles = mergedSubs
+                        selectedSubIndex = 0
+                        subtitlesEnabled = true
+                        prepareNativePlayer(stream, mergedSubs, resumePos, autoPlay = wasPlaying)
+                        gestureHudText = "Đã tải phụ đề từ 3 nguồn (${mergedSubs.first().name})"
+                    }
+                }
             }
         } catch (e: Exception) {
             errorMessage = "Lỗi tải video: ${e.localizedMessage}"
@@ -249,8 +296,7 @@ fun PlayerScreen(
             }
 
             override fun onPlayerError(error: PlaybackException) {
-                errorMessage = "ExoPlayer lỗi (${error.errorCodeName}). Đang chuyển WebView..."
-                useWebView = true
+                errorMessage = "Lỗi phát video (${error.errorCodeName}). Bấm Thử lại hoặc đổi server."
             }
         }
         exoPlayer.addListener(listener)
@@ -258,31 +304,29 @@ fun PlayerScreen(
     }
 
     // Poll progress & save watch history every 4s
-    LaunchedEffect(exoPlayer, currentEpisode, useWebView) {
+    LaunchedEffect(exoPlayer, currentEpisode) {
         var tick = 0
         while (true) {
-            if (!useWebView) {
-                if (!isDraggingSlider) {
-                    currentPosMs = exoPlayer.currentPosition.coerceAtLeast(0L)
-                }
-                durationMs = exoPlayer.duration.coerceAtLeast(0L)
-                if (tick % 4 == 0 && currentEpisode != null && durationMs > 0L) {
-                    localStore.saveWatchProgress(
-                        WatchHistoryItem(
-                            slug = movie.slug,
-                            name = movie.name,
-                            originName = movie.originName,
-                            posterUrl = movie.fullPosterUrl(),
-                            thumbUrl = movie.fullThumbUrl(),
-                            episodeSlug = currentEpisode.slug,
-                            episodeName = currentEpisode.name,
-                            serverIndex = serverIndex,
-                            positionMs = currentPosMs,
-                            durationMs = durationMs,
-                            updatedAt = System.currentTimeMillis()
-                        )
+            if (!isDraggingSlider) {
+                currentPosMs = exoPlayer.currentPosition.coerceAtLeast(0L)
+            }
+            durationMs = exoPlayer.duration.coerceAtLeast(0L)
+            if (tick % 4 == 0 && currentEpisode != null && durationMs > 0L) {
+                localStore.saveWatchProgress(
+                    WatchHistoryItem(
+                        slug = movie.slug,
+                        name = movie.name,
+                        originName = movie.originName,
+                        posterUrl = movie.fullPosterUrl(),
+                        thumbUrl = movie.fullThumbUrl(),
+                        episodeSlug = currentEpisode.slug,
+                        episodeName = currentEpisode.name,
+                        serverIndex = serverIndex,
+                        positionMs = currentPosMs,
+                        durationMs = durationMs,
+                        updatedAt = System.currentTimeMillis()
                     )
-                }
+                )
             }
             tick++
             delay(500L)
@@ -291,20 +335,20 @@ fun PlayerScreen(
 
     // Auto-hide controls after 5s when playing & not dragging slider
     LaunchedEffect(showControls, isPlaying, isDraggingSlider) {
-        if (showControls && isPlaying && !isDraggingSlider && !useWebView) {
+        if (showControls && isPlaying && !isDraggingSlider) {
             delay(5000L)
             showControls = false
         }
     }
 
     LaunchedEffect(showControls) {
-        if (showControls && !useWebView && isTv) {
+        if (showControls && isTv) {
             runCatching { playPauseFocus.requestFocus() }
         }
     }
 
     BackHandler {
-        if (showControls && !useWebView) {
+        if (showControls) {
             showControls = false
         } else {
             onBack()
@@ -315,8 +359,7 @@ fun PlayerScreen(
         modifier = Modifier
             .fillMaxSize()
             .background(Color.Black)
-            .pointerInput(useWebView) {
-                if (useWebView) return@pointerInput
+            .pointerInput(Unit) {
                 detectTapGestures(
                     onTap = { showControls = !showControls },
                     onDoubleTap = { offset ->
@@ -334,8 +377,7 @@ fun PlayerScreen(
                     }
                 )
             }
-            .pointerInput(useWebView) {
-                if (useWebView) return@pointerInput
+            .pointerInput(Unit) {
                 var isLeftSide = true
                 detectVerticalDragGestures(
                     onDragStart = { startOffset ->
@@ -368,7 +410,6 @@ fun PlayerScreen(
                 )
             }
             .onPreviewKeyEvent { keyEvent ->
-                if (useWebView) return@onPreviewKeyEvent false
                 if (keyEvent.nativeKeyEvent.action == KeyEvent.ACTION_DOWN) {
                     when (keyEvent.nativeKeyEvent.keyCode) {
                         KeyEvent.KEYCODE_DPAD_LEFT, KeyEvent.KEYCODE_MEDIA_REWIND -> {
@@ -405,78 +446,97 @@ fun PlayerScreen(
                 false
             }
     ) {
-        if (useWebView && resolvedStream?.embedUrl?.isNotBlank() == true) {
-            EmbedWebViewPlayer(
-                url = resolvedStream!!.embedUrl,
-                referer = resolvedStream!!.referer
-            )
-            // Compact floating back button for WebView mode
-            Box(
-                contentAlignment = Alignment.Center,
-                modifier = Modifier
-                    .align(Alignment.TopStart)
-                    .padding(14.dp)
-                    .size(36.dp)
-                    .clip(CircleShape)
-                    .background(Color.Black.copy(alpha = 0.55f))
-                    .border(1.dp, Color.White.copy(alpha = 0.2f), CircleShape)
-                    .clickable { onBack() }
-            ) {
-                Icon(
-                    imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                    contentDescription = "Quay lại",
-                    tint = Color.White,
-                    modifier = Modifier.size(18.dp)
-                )
-            }
-        } else {
-            AndroidView(
-                factory = { ctx ->
-                    PlayerView(ctx).apply {
-                        player = exoPlayer
-                        useController = false
-                        keepScreenOn = true
-                        this.resizeMode = resizeMode
-                        layoutParams = ViewGroup.LayoutParams(
-                            ViewGroup.LayoutParams.MATCH_PARENT,
-                            ViewGroup.LayoutParams.MATCH_PARENT
-                        )
-                    }
-                },
-                update = { view ->
-                    view.resizeMode = resizeMode
-                    val fgColor = when (subtitleColorIndex) {
-                        1 -> android.graphics.Color.parseColor("#FFD875") // Gold
-                        2 -> android.graphics.Color.parseColor("#38BDF8") // Cyan
-                        else -> android.graphics.Color.WHITE
-                    }
-                    view.subtitleView?.setStyle(
-                        CaptionStyleCompat(
-                            fgColor,
-                            android.graphics.Color.parseColor("#88000000"),
-                            android.graphics.Color.TRANSPARENT,
-                            CaptionStyleCompat.EDGE_TYPE_DROP_SHADOW,
-                            android.graphics.Color.BLACK,
-                            null
-                        )
+        AndroidView(
+            factory = { ctx ->
+                PlayerView(ctx).apply {
+                    player = exoPlayer
+                    useController = false
+                    keepScreenOn = true
+                    this.resizeMode = resizeMode
+                    layoutParams = ViewGroup.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT,
+                        ViewGroup.LayoutParams.MATCH_PARENT
                     )
-                },
-                modifier = Modifier.fillMaxSize()
-            )
-        }
+                }
+            },
+            update = { view ->
+                view.resizeMode = resizeMode
+                val fgColor = when (subtitleColorIndex) {
+                    1 -> android.graphics.Color.parseColor("#FFD875") // Gold
+                    2 -> android.graphics.Color.parseColor("#38BDF8") // Cyan
+                    else -> android.graphics.Color.WHITE
+                }
+                view.subtitleView?.setStyle(
+                    CaptionStyleCompat(
+                        fgColor,
+                        android.graphics.Color.parseColor("#88000000"),
+                        android.graphics.Color.TRANSPARENT,
+                        CaptionStyleCompat.EDGE_TYPE_DROP_SHADOW,
+                        android.graphics.Color.BLACK,
+                        null
+                    )
+                )
+            },
+            modifier = Modifier.fillMaxSize()
+        )
 
         if (isResolving) {
             Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
                     CircularProgressIndicator(color = AccentGold)
                     Spacer(modifier = Modifier.height(10.dp))
-                    Text("Đang tải luồng phim...", color = Color.White, fontSize = 13.sp)
+                    Text("Đang tải luồng phim native...", color = Color.White, fontSize = 13.sp)
+                }
+            }
+        }
+
+        // Native error overlay with Retry & Server Switch (never falls back to WebView)
+        if (!isResolving && errorMessage != null) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(Color.Black.copy(alpha = 0.82f)),
+                contentAlignment = Alignment.Center
+            ) {
+                Column(
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    modifier = Modifier.padding(24.dp)
+                ) {
+                    Text(
+                        text = errorMessage ?: "Lỗi phát video",
+                        color = Color.White,
+                        fontSize = 14.sp,
+                        fontWeight = FontWeight.Medium
+                    )
+                    Spacer(modifier = Modifier.height(16.dp))
+                    Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        CompactPlayerPill(
+                            icon = Icons.Default.Refresh,
+                            label = "Thử lại",
+                            onClick = { retryNonce++ }
+                        )
+                        if (servers.size > 1) {
+                            CompactPlayerPill(
+                                icon = Icons.Default.SwapHoriz,
+                                label = "Đổi server",
+                                onClick = {
+                                    serverIndex = (serverIndex + 1) % servers.size
+                                    episodeIndex = 0
+                                }
+                            )
+                        }
+                        CompactPlayerPill(
+                            icon = Icons.AutoMirrored.Filled.ArrowBack,
+                            label = "Quay lại",
+                            onClick = { onBack() }
+                        )
+                    }
                 }
             }
         }
 
         // Cinema Mode subtle theater vignette overlay
-        if (cinemaMode && !useWebView) {
+        if (cinemaMode) {
             Box(
                 modifier = Modifier
                     .fillMaxSize()
@@ -522,7 +582,7 @@ fun PlayerScreen(
 
         // Netflix / YouTube style Player Overlay
         AnimatedVisibility(
-            visible = showControls && !useWebView,
+            visible = showControls,
             enter = fadeIn(),
             exit = fadeOut()
         ) {
@@ -678,7 +738,7 @@ fun PlayerScreen(
                                 }
                             )
                         }
-                        val subs = resolvedStream?.subtitles.orEmpty()
+                        val subs = availableSubtitles
                         val subLabel = when {
                             !subtitlesEnabled || selectedSubIndex < 0 -> "Phụ đề: Tắt"
                             selectedSubIndex in subs.indices -> "Phụ đề: ${subs[selectedSubIndex].name}"
@@ -695,7 +755,7 @@ fun PlayerScreen(
                                         .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, !subtitlesEnabled)
                                         .build()
                                 } else {
-                                    // Cycle through available subtitle languages -> Off
+                                    // Cycle through available subtitle tracks -> Off
                                     val nextIdx = if (!subtitlesEnabled) 0 else if (selectedSubIndex + 1 < subs.size) selectedSubIndex + 1 else -1
                                     selectedSubIndex = nextIdx
                                     subtitlesEnabled = nextIdx >= 0
@@ -705,6 +765,38 @@ fun PlayerScreen(
                                         builder.setPreferredTextLanguage(subs[nextIdx].code)
                                     }
                                     exoPlayer.trackSelectionParameters = builder.build()
+                                }
+                            }
+                        )
+                        CompactPlayerPill(
+                            icon = Icons.Default.Translate,
+                            label = if (isFetchingCrossSubs) "Đang tìm dịch..." else "Dịch 3 nguồn",
+                            onClick = {
+                                val ep = currentEpisode
+                                val stream = resolvedStream
+                                if (!isFetchingCrossSubs && ep != null && stream != null && stream.m3u8Url != null) {
+                                    coroutineScope.launch {
+                                        isFetchingCrossSubs = true
+                                        gestureHudText = "Đang tìm phụ đề từ 3 nguồn..."
+                                        val merged = StreamResolver.fetchCrossSourceSubtitles(
+                                            movie = movie,
+                                            episodeName = ep.name,
+                                            existingSubtitles = availableSubtitles,
+                                            context = null
+                                        )
+                                        isFetchingCrossSubs = false
+                                        if (merged.size > availableSubtitles.size) {
+                                            val resumePos = exoPlayer.currentPosition.coerceAtLeast(0L)
+                                            val wasPlaying = exoPlayer.playWhenReady
+                                            availableSubtitles = merged
+                                            selectedSubIndex = 0
+                                            subtitlesEnabled = true
+                                            prepareNativePlayer(stream, merged, resumePos, autoPlay = wasPlaying)
+                                            gestureHudText = "Đã tìm thấy ${merged.size} bản phụ đề!"
+                                        } else {
+                                            gestureHudText = "Không tìm thấy thêm phụ đề từ 3 nguồn"
+                                        }
+                                    }
                                 }
                             }
                         )
@@ -845,48 +937,6 @@ private fun CompactPlayerPill(
             maxLines = 1
         )
     }
-}
-
-@SuppressLint("SetJavaScriptEnabled")
-@Composable
-private fun EmbedWebViewPlayer(
-    url: String,
-    referer: String
-) {
-    AndroidView(
-        factory = { ctx ->
-            WebView(ctx).apply {
-                layoutParams = ViewGroup.LayoutParams(
-                    ViewGroup.LayoutParams.MATCH_PARENT,
-                    ViewGroup.LayoutParams.MATCH_PARENT
-                )
-                settings.apply {
-                    javaScriptEnabled = true
-                    domStorageEnabled = true
-                    useWideViewPort = true
-                    loadWithOverviewMode = true
-                    builtInZoomControls = false
-                    displayZoomControls = false
-                    mediaPlaybackRequiresUserGesture = false
-                    mixedContentMode = WebSettings.MIXED_CONTENT_ALWAYS_ALLOW
-                    userAgentString = VsmovApi.USER_AGENT
-                }
-                webChromeClient = WebChromeClient()
-                webViewClient = object : WebViewClient() {
-                    override fun onPageFinished(view: WebView?, url: String?) {
-                        super.onPageFinished(view, url)
-                        // Hide external source brand logo inside embedded web player
-                        view?.evaluateJavascript(
-                            "(function(){var s=document.createElement('style');s.innerHTML='.vsmov-player-brand,.vsmov-player-brand-inner{display:none!important;opacity:0!important;}';document.head.appendChild(s);})();",
-                            null
-                        )
-                    }
-                }
-                loadUrl(url, mapOf("Referer" to referer))
-            }
-        },
-        modifier = Modifier.fillMaxSize()
-    )
 }
 
 private fun formatTime(ms: Long): String {
