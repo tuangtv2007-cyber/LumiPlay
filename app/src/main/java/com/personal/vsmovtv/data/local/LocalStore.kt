@@ -11,10 +11,24 @@ import com.personal.vsmovtv.data.api.PhimApi
 import com.personal.vsmovtv.data.api.VsmovApi
 import com.personal.vsmovtv.data.model.ApiSourceConfig
 import com.personal.vsmovtv.data.model.FavoriteItem
+import com.personal.vsmovtv.data.model.MovieItem
 import com.personal.vsmovtv.data.model.WatchHistoryItem
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+
+data class CachedHomeSection(
+    val title: String,
+    val sectionKey: String,
+    val items: List<MovieItem>
+)
+
+data class CachedHomeData(
+    val featured: List<MovieItem> = emptyList(),
+    val sections: List<CachedHomeSection> = emptyList(),
+    val totalMoviesCount: Int = 0,
+    val savedAt: Long = 0L
+)
 
 class LocalStore(context: Context) {
 
@@ -333,6 +347,28 @@ class LocalStore(context: Context) {
         }
     }
 
+    fun saveHomeCache(featured: List<MovieItem>, sections: List<CachedHomeSection>, totalMoviesCount: Int) {
+        try {
+            val data = CachedHomeData(
+                featured = featured.take(8),
+                sections = sections.map { it.copy(items = it.items.take(16)) },
+                totalMoviesCount = totalMoviesCount,
+                savedAt = System.currentTimeMillis()
+            )
+            prefs.edit().putString(KEY_HOME_CACHE, gson.toJson(data)).apply()
+        } catch (_: Exception) {
+        }
+    }
+
+    fun loadHomeCache(): CachedHomeData? {
+        val json = prefs.getString(KEY_HOME_CACHE, null) ?: return null
+        return try {
+            gson.fromJson(json, CachedHomeData::class.java)
+        } catch (_: Exception) {
+            null
+        }
+    }
+
     companion object {
         const val DEFAULT_BASE_URL = "https://vsmov.com/"
         const val DEFAULT_COBEPHIM_URL = "https://cobephim.help/"
@@ -348,6 +384,7 @@ class LocalStore(context: Context) {
         private const val KEY_LAST_SYNC_DATE = "last_sync_date"
         private const val KEY_LAST_SYNC_TEXT = "last_sync_text"
         private const val KEY_DOH_ENABLED = "doh_cloudflare_enabled"
+        private const val KEY_HOME_CACHE = "home_movies_cache_v1"
 
         fun normalizeBaseUrl(raw: String): String {
             var url = raw.trim()

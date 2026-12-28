@@ -68,8 +68,9 @@ interface VsmovApi {
 
         private val dohDns: DnsOverHttps by lazy {
             val bootstrapClient = OkHttpClient.Builder()
-                .connectTimeout(5, TimeUnit.SECONDS)
-                .readTimeout(5, TimeUnit.SECONDS)
+                .connectTimeout(3, TimeUnit.SECONDS)
+                .readTimeout(3, TimeUnit.SECONDS)
+                .callTimeout(4, TimeUnit.SECONDS)
                 .build()
             DnsOverHttps.Builder()
                 .client(bootstrapClient)
@@ -99,8 +100,9 @@ interface VsmovApi {
                     }
                 })
                 .connectionPool(ConnectionPool(16, 5, TimeUnit.MINUTES))
-                .connectTimeout(12, TimeUnit.SECONDS)
-                .readTimeout(20, TimeUnit.SECONDS)
+                .connectTimeout(6, TimeUnit.SECONDS)
+                .readTimeout(8, TimeUnit.SECONDS)
+                .callTimeout(10, TimeUnit.SECONDS)
                 .addInterceptor { chain ->
                     val req = chain.request().newBuilder()
                         .header("User-Agent", USER_AGENT)

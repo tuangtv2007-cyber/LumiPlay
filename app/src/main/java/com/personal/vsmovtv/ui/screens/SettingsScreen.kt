@@ -38,8 +38,12 @@ import com.personal.vsmovtv.data.local.LocalStore
 import com.personal.vsmovtv.data.model.ApiSourceConfig
 import com.personal.vsmovtv.ui.theme.*
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import okhttp3.Request
 
 @Composable
@@ -48,6 +52,7 @@ fun SettingsScreen(localStore: LocalStore) {
     val apiSources by localStore.apiSources.collectAsState()
     val lastSyncTime by localStore.lastSyncTime.collectAsState()
     var statusMap by remember { mutableStateOf<Map<String, Boolean?>>(emptyMap()) }
+    var statusTextMap by remember { mutableStateOf<Map<String, String>>(emptyMap()) }
     var expandedId by remember { mutableStateOf<String?>(null) }
     var showAddForm by remember { mutableStateOf(false) }
     var globalMsg by remember { mutableStateOf<String?>(null) }
@@ -57,40 +62,78 @@ fun SettingsScreen(localStore: LocalStore) {
     var newUrl by remember { mutableStateOf("") }
     var newType by remember { mutableStateOf("vsmov") }
 
-    suspend fun pingSource(src: ApiSourceConfig): Boolean = withContext(Dispatchers.IO) {
-        try {
-            val testUrl = when (src.type) {
-                "cobephim", "mephim", "motphim" -> src.url
-                "kkphim" -> "${src.url.trimEnd('/')}/danh-sach/phim-moi-cap-nhat?page=1"
-                "nguonc" -> "${src.url.trimEnd('/')}/api/films/phim-moi-cap-nhat?page=1"
-                else -> "${src.url.trimEnd('/')}/api/danh-sach/phim-moi-cap-nhat?page=1"
+    suspend fun pingSource(src: ApiSourceConfig): Pair<Boolean, String> {
+        val result = withTimeoutOrNull(6000L) {
+            withContext(Dispatchers.IO) {
+                try {
+                    val testUrl = when (src.type) {
+                        "cobephim", "mephim", "motphim" -> src.url
+                        "kkphim" -> "${src.url.trimEnd('/')}/danh-sach/phim-moi-cap-nhat?page=1"
+                        "nguonc" -> "${src.url.trimEnd('/')}/api/films/phim-moi-cap-nhat?page=1"
+                        else -> "${src.url.trimEnd('/')}/api/danh-sach/phim-moi-cap-nhat?page=1"
+                    }
+                    val req = Request.Builder()
+                        .url(testUrl)
+                        .header("User-Agent", VsmovApi.USER_AGENT)
+                        .build()
+                    val ok = VsmovApi.okHttpClient.newCall(req).execute().use { it.isSuccessful }
+                    if (ok) true to "OK" else false to "Lỗi phản hồi"
+                } catch (_: Exception) {
+                    false to "Không phản hồi"
+                }
             }
-            val req = Request.Builder()
-                .url(testUrl)
-                .header("User-Agent", VsmovApi.USER_AGENT)
-                .build()
-            VsmovApi.okHttpClient.newCall(req).execute().use { it.isSuccessful }
-        } catch (_: Exception) {
-            false
         }
+        return result ?: (false to "Quá thời gian")
     }
 
     fun syncAllSources() {
         if (isSyncing) return
         scope.launch {
             isSyncing = true
-            globalMsg = "Đang đồng bộ tên miền & cập nhật tất cả nguồn..."
-            RemoteSourceSync.syncFromRemote(localStore)
-            val results = mutableMapOf<String, Boolean?>()
-            localStore.applyActiveSourcesToClients()
-            for (src in apiSources) {
-                results[src.id] = if (src.enabled) pingSource(src) else null
+            globalMsg = "Đang đồng bộ tên miền & kiểm tra song song các nguồn..."
+            try {
+                RemoteSourceSync.syncFromRemote(localStore)
+                localStore.applyActiveSourcesToClients()
+                val currentSources = localStore.apiSources.value
+                val pairList = coroutineScope {
+                    currentSources.map { src ->
+                        async {
+                            if (!src.enabled) {
+                                Triple(src.id, null as Boolean?, "Đang tắt")
+                            } else {
+                                val (ok, label) = pingSource(src)
+                                Triple(src.id, ok as Boolean?, label)
+                            }
+                        }
+                    }.awaitAll()
+                }
+                val results = mutableMapOf<String, Boolean?>()
+                val labels = mutableMapOf<String, String>()
+                var okCount = 0
+                var enabledCount = 0
+                for ((id, ok, label) in pairList) {
+                    results[id] = ok
+                    labels[id] = label
+                    if (ok != null) {
+                        enabledCount++
+                        if (ok) okCount++
+                    }
+                }
+                statusMap = results
+                statusTextMap = labels
+                localStore.markSyncedNow()
+                localStore.triggerManualRefresh()
+                val failCount = enabledCount - okCount
+                globalMsg = if (failCount == 0) {
+                    "Đồng bộ xong: $okCount/$enabledCount nguồn OK!"
+                } else {
+                    "Đồng bộ xong: $okCount/$enabledCount nguồn OK ($failCount nguồn không phản hồi/timeout)"
+                }
+            } catch (_: Exception) {
+                globalMsg = "Đồng bộ gặp lỗi mạng. Vui lòng thử lại."
+            } finally {
+                isSyncing = false
             }
-            statusMap = results
-            localStore.markSyncedNow()
-            localStore.triggerManualRefresh()
-            globalMsg = "Đã đồng bộ & cập nhật phim mới từ tất cả nguồn!"
-            isSyncing = false
         }
     }
 
@@ -98,10 +141,11 @@ fun SettingsScreen(localStore: LocalStore) {
         scope.launch {
             globalMsg = "Đang kiểm tra & cập nhật ${src.name}..."
             localStore.applyActiveSourcesToClients()
-            val ok = pingSource(src)
+            val (ok, label) = pingSource(src)
             statusMap = statusMap + (src.id to ok)
+            statusTextMap = statusTextMap + (src.id to label)
             localStore.triggerManualRefresh()
-            globalMsg = if (ok) "${src.name}: Cập nhật thành công!" else "${src.name}: Không kết nối được."
+            globalMsg = if (ok) "${src.name}: OK!" else "${src.name}: $label."
         }
     }
 

@@ -4,6 +4,7 @@ import com.google.gson.JsonParser
 import com.personal.vsmovtv.data.local.LocalStore
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import okhttp3.Request
 
 /**
@@ -13,16 +14,17 @@ import okhttp3.Request
 object RemoteSourceSync {
     private const val REMOTE_SOURCES_URL = "https://lumiplay.cv/sources.json"
 
-    suspend fun syncFromRemote(localStore: LocalStore): Boolean = withContext(Dispatchers.IO) {
-        try {
-            val req = Request.Builder()
-                .url("$REMOTE_SOURCES_URL?t=${System.currentTimeMillis() / 60000}")
-                .header("User-Agent", "LumiPlay-Android")
-                .build()
-            val body = VsmovApi.okHttpClient.newCall(req).execute().use { resp ->
-                if (!resp.isSuccessful) return@withContext false
-                resp.body?.string().orEmpty()
-            }
+    suspend fun syncFromRemote(localStore: LocalStore): Boolean = withTimeoutOrNull(6000L) {
+        withContext(Dispatchers.IO) {
+            try {
+                val req = Request.Builder()
+                    .url("$REMOTE_SOURCES_URL?t=${System.currentTimeMillis() / 60000}")
+                    .header("User-Agent", "LumiPlay-Android")
+                    .build()
+                val body = VsmovApi.okHttpClient.newCall(req).execute().use { resp ->
+                    if (!resp.isSuccessful) return@withContext false
+                    resp.body?.string().orEmpty()
+                }
             if (body.isBlank()) return@withContext false
 
             val root = JsonParser.parseString(body).asJsonObject
@@ -44,8 +46,9 @@ object RemoteSourceSync {
                 localStore.applyActiveSourcesToClients()
             }
             true
-        } catch (_: Exception) {
-            false
+            } catch (_: Exception) {
+                false
+            }
         }
-    }
+    } ?: false
 }

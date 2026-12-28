@@ -42,6 +42,7 @@ import com.personal.vsmovtv.data.api.MephimApi
 import com.personal.vsmovtv.data.api.MotphimApi
 import com.personal.vsmovtv.data.api.PhimApi
 import com.personal.vsmovtv.data.api.VsmovApi
+import com.personal.vsmovtv.data.local.CachedHomeSection
 import com.personal.vsmovtv.data.local.LocalStore
 import com.personal.vsmovtv.data.model.MovieItem
 import com.personal.vsmovtv.data.model.WatchHistoryItem
@@ -51,6 +52,7 @@ import com.personal.vsmovtv.ui.theme.*
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.withTimeoutOrNull
 
 data class HomeSection(
     val title: String,
@@ -87,11 +89,16 @@ fun HomeScreen(
     val history by localStore.history.collectAsState()
     val currentBaseUrl by localStore.baseUrl.collectAsState()
     val manualRefreshToken by localStore.manualRefreshToken.collectAsState()
-    var sections by remember { mutableStateOf<List<HomeSection>>(emptyList()) }
-    var featuredMovies by remember { mutableStateOf<List<MovieItem>>(emptyList()) }
-    var totalMoviesCount by remember { mutableIntStateOf(0) }
+    val initialCache = remember { localStore.loadHomeCache() }
+    var sections by remember {
+        mutableStateOf(
+            initialCache?.sections?.map { HomeSection(it.title, it.sectionKey, it.items) }.orEmpty()
+        )
+    }
+    var featuredMovies by remember { mutableStateOf(initialCache?.featured.orEmpty()) }
+    var totalMoviesCount by remember { mutableIntStateOf(initialCache?.totalMoviesCount ?: 0) }
     var heroIndex by remember { mutableIntStateOf(0) }
-    var isLoading by remember { mutableStateOf(true) }
+    var isLoading by remember { mutableStateOf(sections.isEmpty()) }
     var errorMsg by remember { mutableStateOf<String?>(null) }
     var refreshTrigger by remember { mutableIntStateOf(0) }
     var lastLoadedAt by remember { mutableLongStateOf(0L) }
@@ -120,142 +127,249 @@ fun HomeScreen(
     }
 
     LaunchedEffect(currentBaseUrl, refreshTrigger, manualRefreshToken) {
-        isLoading = true
+        if (sections.isEmpty()) {
+            isLoading = true
+        }
         errorMsg = null
+        val enabledTypes = localStore.apiSources.value.filter { it.enabled }.map { it.type }.toSet()
         try {
-            coroutineScope {
-                val cobephimHotDeferred = async {
-                    runCatching { CobephimApi.instance.getHotMovies().result.map { it.toMovieItem() } }
-                        .getOrDefault(emptyList())
-                }
-                val latestDeferred = async {
-                    runCatching {
-                        val resp = VsmovApi.instance.getMovieList("phim-moi-cap-nhat", 1)
-                        val vTotal = resp.pagination?.totalItems ?: 0
-                        if (vTotal > 0) totalMoviesCount = vTotal
-                        resp.items
-                    }.getOrDefault(emptyList())
-                }
-                val extraCountDeferred = async(kotlinx.coroutines.Dispatchers.IO) {
-                    var extra = 0
-                    runCatching {
-                        val req1 = okhttp3.Request.Builder().url("https://phimapi.com/danh-sach/phim-moi-cap-nhat?page=1").build()
-                        VsmovApi.okHttpClient.newCall(req1).execute().use { r ->
-                            val b = r.body?.string().orEmpty()
-                            extra += Regex(""""totalItems"\s*:\s*(\d+)""").find(b)?.groupValues?.getOrNull(1)?.toIntOrNull() ?: 0
-                        }
+            val loaded = withTimeoutOrNull(10000L) {
+                coroutineScope {
+                    val cobephimHotDeferred = async {
+                        if ("cobephim" !in enabledTypes) return@async emptyList<MovieItem>()
+                        withTimeoutOrNull(6500L) {
+                            runCatching { CobephimApi.instance.getHotMovies().result.map { it.toMovieItem() } }
+                                .getOrDefault(emptyList())
+                        }.orEmpty()
                     }
-                    runCatching {
-                        val req2 = okhttp3.Request.Builder().url("https://phim.nguonc.com/api/films/phim-moi-cap-nhat?page=1").build()
-                        VsmovApi.okHttpClient.newCall(req2).execute().use { r ->
-                            val b = r.body?.string().orEmpty()
-                            extra += Regex(""""total_items"\s*:\s*(\d+)""").find(b)?.groupValues?.getOrNull(1)?.toIntOrNull() ?: 0
-                        }
+                    val latestDeferred = async {
+                        if ("vsmov" !in enabledTypes) return@async emptyList<MovieItem>()
+                        withTimeoutOrNull(6500L) {
+                            runCatching {
+                                val resp = VsmovApi.instance.getMovieList("phim-moi-cap-nhat", 1)
+                                val vTotal = resp.pagination?.totalItems ?: 0
+                                if (vTotal > 0) totalMoviesCount = vTotal
+                                resp.items
+                            }.getOrDefault(emptyList())
+                        }.orEmpty()
                     }
-                    extra
-                }
-                val mephimLatestDeferred = async {
-                    runCatching { MephimApi.fetchHomepageLatest() }
-                        .getOrDefault(emptyList())
-                }
-                val phimApiLatestDeferred = async {
-                    runCatching { PhimApi.getLatestMovies(1) }
-                        .getOrDefault(emptyList())
-                }
-                val motphimLatestDeferred = async {
-                    runCatching { MotphimApi.fetchHomepageLatest() }
-                        .getOrDefault(emptyList())
-                }
-                val trendingDeferred = async {
-                    runCatching { VsmovApi.instance.getMovieList("thinh-hanh", 1).items }
-                        .getOrDefault(emptyList())
-                }
-                val seriesDeferred = async {
-                    runCatching { VsmovApi.instance.getMovieList("phim-bo", 1).items }
-                        .getOrDefault(emptyList())
-                }
-                val moviesDeferred = async {
-                    runCatching { VsmovApi.instance.getMovieList("phim-le", 1).items }
-                        .getOrDefault(emptyList())
-                }
-                val animeDeferred = async {
-                    runCatching { VsmovApi.instance.getMoviesByCategory("hoat-hinh", 1).items }
-                        .getOrDefault(emptyList())
-                }
-                val actionDeferred = async {
-                    runCatching { VsmovApi.instance.getMoviesByCategory("hanh-dong", 1).items }
-                        .getOrDefault(emptyList())
-                }
+                    val extraCountDeferred = async(kotlinx.coroutines.Dispatchers.IO) {
+                        withTimeoutOrNull(5000L) {
+                            var extra = 0
+                            runCatching {
+                                val req1 = okhttp3.Request.Builder().url("https://phimapi.com/danh-sach/phim-moi-cap-nhat?page=1").build()
+                                VsmovApi.okHttpClient.newCall(req1).execute().use { r ->
+                                    val b = r.body?.string().orEmpty()
+                                    extra += Regex(""""totalItems"\s*:\s*(\d+)""").find(b)?.groupValues?.getOrNull(1)?.toIntOrNull() ?: 0
+                                }
+                            }
+                            runCatching {
+                                val req2 = okhttp3.Request.Builder().url("https://phim.nguonc.com/api/films/phim-moi-cap-nhat?page=1").build()
+                                VsmovApi.okHttpClient.newCall(req2).execute().use { r ->
+                                    val b = r.body?.string().orEmpty()
+                                    extra += Regex(""""total_items"\s*:\s*(\d+)""").find(b)?.groupValues?.getOrNull(1)?.toIntOrNull() ?: 0
+                                }
+                            }
+                            extra
+                        } ?: 0
+                    }
+                    val mephimLatestDeferred = async {
+                        if ("mephim" !in enabledTypes) return@async emptyList<MovieItem>()
+                        withTimeoutOrNull(6500L) {
+                            runCatching { MephimApi.fetchHomepageLatest() }.getOrDefault(emptyList())
+                        }.orEmpty()
+                    }
+                    val phimApiLatestDeferred = async {
+                        if ("kkphim" !in enabledTypes) return@async emptyList<MovieItem>()
+                        withTimeoutOrNull(6500L) {
+                            runCatching { PhimApi.getLatestMovies(1) }.getOrDefault(emptyList())
+                        }.orEmpty()
+                    }
+                    val motphimLatestDeferred = async {
+                        if ("motphim" !in enabledTypes) return@async emptyList<MovieItem>()
+                        withTimeoutOrNull(6500L) {
+                            runCatching { MotphimApi.fetchHomepageLatest() }.getOrDefault(emptyList())
+                        }.orEmpty()
+                    }
+                    val trendingDeferred = async {
+                        if ("vsmov" !in enabledTypes) return@async emptyList<MovieItem>()
+                        withTimeoutOrNull(6500L) {
+                            runCatching { VsmovApi.instance.getMovieList("thinh-hanh", 1).items }.getOrDefault(emptyList())
+                        }.orEmpty()
+                    }
+                    val seriesDeferred = async {
+                        if ("vsmov" !in enabledTypes) return@async emptyList<MovieItem>()
+                        withTimeoutOrNull(6500L) {
+                            runCatching { VsmovApi.instance.getMovieList("phim-bo", 1).items }.getOrDefault(emptyList())
+                        }.orEmpty()
+                    }
+                    val moviesDeferred = async {
+                        if ("vsmov" !in enabledTypes) return@async emptyList<MovieItem>()
+                        withTimeoutOrNull(6500L) {
+                            runCatching { VsmovApi.instance.getMovieList("phim-le", 1).items }.getOrDefault(emptyList())
+                        }.orEmpty()
+                    }
+                    val animeDeferred = async {
+                        if ("vsmov" !in enabledTypes) return@async emptyList<MovieItem>()
+                        withTimeoutOrNull(6500L) {
+                            runCatching { VsmovApi.instance.getMoviesByCategory("hoat-hinh", 1).items }.getOrDefault(emptyList())
+                        }.orEmpty()
+                    }
+                    val actionDeferred = async {
+                        if ("vsmov" !in enabledTypes) return@async emptyList<MovieItem>()
+                        withTimeoutOrNull(6500L) {
+                            runCatching { VsmovApi.instance.getMoviesByCategory("hanh-dong", 1).items }.getOrDefault(emptyList())
+                        }.orEmpty()
+                    }
 
-                val cobephimHot = cobephimHotDeferred.await()
-                val latestVsmov = latestDeferred.await()
-                val extraCount = extraCountDeferred.await()
-                if (extraCount > 0) totalMoviesCount += extraCount
-                val latestMephim = mephimLatestDeferred.await()
-                val latestPhimApi = phimApiLatestDeferred.await()
-                val latestMotphim = motphimLatestDeferred.await()
-                val trending = trendingDeferred.await()
-                val series = seriesDeferred.await()
-                val movies = moviesDeferred.await()
-                val anime = animeDeferred.await()
-                val action = actionDeferred.await()
+                    val cobephimHot = cobephimHotDeferred.await()
+                    val latestVsmov = latestDeferred.await()
+                    val extraCount = extraCountDeferred.await()
+                    if (extraCount > 0) totalMoviesCount += extraCount
+                    val latestMephim = mephimLatestDeferred.await()
+                    val latestPhimApi = phimApiLatestDeferred.await()
+                    val latestMotphim = motphimLatestDeferred.await()
+                    val trending = trendingDeferred.await()
+                    val series = seriesDeferred.await()
+                    val movies = moviesDeferred.await()
+                    val anime = animeDeferred.await()
+                    val action = actionDeferred.await()
 
-                // Merge & deduplicate newly updated movies from VSMOV + CineStream (PhimAPI) + MotPhim + MePhim
-                val seenLatest = HashSet<String>()
-                val mergedLatest = (latestVsmov + latestPhimApi + latestMotphim + latestMephim).filter {
-                    val key = it.name.lowercase().replace(Regex("[^a-z0-9]"), "")
-                    key.isBlank() || seenLatest.add(key)
+                    // Merge & deduplicate newly updated movies from VSMOV + CineStream (PhimAPI) + MotPhim + MePhim
+                    val seenLatest = HashSet<String>()
+                    val mergedLatest = (latestVsmov + latestPhimApi + latestMotphim + latestMephim).filter {
+                        val key = it.name.lowercase().replace(Regex("[^a-z0-9]"), "")
+                        key.isBlank() || seenLatest.add(key)
+                    }
+
+                    // Interleave top hot movies from ALL sources for the auto-sliding banner
+                    val mixed = mutableListOf<MovieItem>()
+                    val cTop = cobephimHot.take(3)
+                    val vTop = latestVsmov.take(3)
+                    val pTop = latestPhimApi.take(2)
+                    val mTop = latestMephim.take(2)
+                    for (i in 0 until 3) {
+                        if (i < cTop.size) mixed.add(cTop[i])
+                        if (i < vTop.size) mixed.add(vTop[i])
+                        if (i < pTop.size) mixed.add(pTop[i])
+                        if (i < mTop.size) mixed.add(mTop[i])
+                    }
+                    val newFeatured = mixed.distinctBy { it.name.lowercase().trim() }
+                    val newSections = listOf(
+                        HomeSection("Phim Đang Hot", "cobephim-hot", cobephimHot),
+                        HomeSection("Phim Mới Cập Nhật", "list:phim-moi-cap-nhat", mergedLatest),
+                        HomeSection("CineStream Mới (Không QC)", "list:phim-moi-cap-nhat", latestPhimApi),
+                        HomeSection("Thịnh Hành", "list:thinh-hanh", trending),
+                        HomeSection("Phim Bộ Đang Hot", "list:phim-bo", series),
+                        HomeSection("Phim Lẻ Chọn Lọc", "list:phim-le", movies),
+                        HomeSection("Hoạt Hình", "cat:hoat-hinh", anime),
+                        HomeSection("Hành Động", "cat:hanh-dong", action)
+                    ).filter { it.items.isNotEmpty() }
+
+                    if (newSections.isNotEmpty()) {
+                        featuredMovies = newFeatured
+                        sections = newSections
+                        localStore.saveHomeCache(
+                            featured = newFeatured,
+                            sections = newSections.map { CachedHomeSection(it.title, it.sectionKey, it.items) },
+                            totalMoviesCount = totalMoviesCount
+                        )
+                        localStore.markSyncedNow()
+                        true
+                    } else {
+                        false
+                    }
                 }
-
-                // Interleave top hot movies from ALL sources for the auto-sliding banner
-                val mixed = mutableListOf<MovieItem>()
-                val cTop = cobephimHot.take(3)
-                val vTop = latestVsmov.take(3)
-                val pTop = latestPhimApi.take(2)
-                val mTop = latestMephim.take(2)
-                for (i in 0 until 3) {
-                    if (i < cTop.size) mixed.add(cTop[i])
-                    if (i < vTop.size) mixed.add(vTop[i])
-                    if (i < pTop.size) mixed.add(pTop[i])
-                    if (i < mTop.size) mixed.add(mTop[i])
-                }
-                featuredMovies = mixed.distinctBy { it.name.lowercase().trim() }
-
-                sections = listOf(
-                    HomeSection("Phim Đang Hot", "cobephim-hot", cobephimHot),
-                    HomeSection("Phim Mới Cập Nhật", "list:phim-moi-cap-nhat", mergedLatest),
-                    HomeSection("CineStream Mới (Không QC)", "list:phim-moi-cap-nhat", latestPhimApi),
-                    HomeSection("Thịnh Hành", "list:thinh-hanh", trending),
-                    HomeSection("Phim Bộ Đang Hot", "list:phim-bo", series),
-                    HomeSection("Phim Lẻ Chọn Lọc", "list:phim-le", movies),
-                    HomeSection("Hoạt Hình", "cat:hoat-hinh", anime),
-                    HomeSection("Hành Động", "cat:hanh-dong", action)
-                ).filter { it.items.isNotEmpty() }
-
-                if (sections.isEmpty()) {
-                    errorMsg = "Không thể tải danh sách phim. Hãy kiểm tra mạng hoặc Cài đặt."
-                } else {
-                    localStore.markSyncedNow()
-                }
-                lastLoadedAt = System.currentTimeMillis()
             }
+
+            if (loaded != true && sections.isEmpty()) {
+                errorMsg = "Không tải được dữ liệu, kiểm tra mạng hoặc bật/tắt DNS 1.1.1.1 trong Cài đặt."
+            }
+            lastLoadedAt = System.currentTimeMillis()
         } catch (e: Exception) {
-            errorMsg = "Không thể kết nối: ${e.localizedMessage ?: "Lỗi mạng"}"
+            if (sections.isEmpty()) {
+                errorMsg = "Không tải được dữ liệu, kiểm tra mạng (${e.localizedMessage ?: "Lỗi kết nối"})"
+            }
         } finally {
             isLoading = false
         }
     }
 
-    if (isLoading) {
-        Box(modifier = Modifier.fillMaxSize().background(BgDark), contentAlignment = Alignment.Center) {
-            CircularProgressIndicator(color = AccentGold)
+    if (isLoading && sections.isEmpty()) {
+        // Skeleton loading placeholder (never a bare spinner on black screen)
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(BgDark)
+                .statusBarsPadding()
+                .padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(16.dp)
+        ) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(220.dp)
+                    .clip(RoundedCornerShape(16.dp))
+                    .background(SurfaceDark),
+                contentAlignment = Alignment.Center
+            ) {
+                CircularProgressIndicator(color = AccentGold, strokeWidth = 2.5.dp, modifier = Modifier.size(28.dp))
+            }
+            repeat(2) {
+                Box(
+                    modifier = Modifier
+                        .width(140.dp)
+                        .height(16.dp)
+                        .clip(RoundedCornerShape(6.dp))
+                        .background(SurfaceElevated)
+                )
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    repeat(3) {
+                        Box(
+                            modifier = Modifier
+                                .weight(1f)
+                                .aspectRatio(2f / 3f)
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(SurfaceDark)
+                        )
+                    }
+                }
+            }
         }
         return
     }
 
-    if (errorMsg != null) {
-        Box(modifier = Modifier.fillMaxSize().background(BgDark), contentAlignment = Alignment.Center) {
-            Text(text = errorMsg!!, color = TextPrimary, fontSize = 15.sp)
+    if (errorMsg != null && sections.isEmpty()) {
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(BgDark)
+                .padding(24.dp),
+            contentAlignment = Alignment.Center
+        ) {
+            Column(
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(14.dp)
+            ) {
+                Text(
+                    text = errorMsg!!,
+                    color = TextPrimary,
+                    fontSize = 15.sp,
+                    fontWeight = FontWeight.Medium
+                )
+                Button(
+                    onClick = { refreshTrigger += 1 },
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = AccentGold,
+                        contentColor = BgDark
+                    ),
+                    shape = RoundedCornerShape(12.dp)
+                ) {
+                    Icon(Icons.Default.Refresh, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text("Thử lại", fontWeight = FontWeight.Bold)
+                }
+            }
         }
         return
     }
